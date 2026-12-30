@@ -1,0 +1,213 @@
+{
+  "show": 5,
+  "questions": [
+    {
+      "type": "MCQ",
+      "question": "What does measuring a qubit do to its state?",
+      "right": [
+        "It collapses to the result that was read"
+      ],
+      "wrong": [
+        "Nothing, the state stays as it was",
+        "It always resets the qubit to $|0\\rangle$",
+        "It entangles the qubit with its neighbour"
+      ],
+      "explain": "After a measurement the superposition is gone. Measure again and you get the same answer."
+    },
+    {
+      "type": "MCQ",
+      "question": "Which two gates, in order, turn $|00\\rangle$ into the Bell state $(|00\\rangle + |11\\rangle)/\\sqrt{2}$?",
+      "right": [
+        "H on one qubit, then CX from it to the other"
+      ],
+      "wrong": [
+        "X on one qubit, then H on the other",
+        "CX first, then H on the target",
+        "Z on both qubits, then CX"
+      ],
+      "explain": "H puts the control in superposition, and CX copies its value onto the target, so the two always agree."
+    },
+    {
+      "type": "MCQ",
+      "question": "In `qc.cswap(2, 1, 0)`, which qubit is the control?",
+      "right": [
+        "Qubit 2"
+      ],
+      "wrong": [
+        "Qubit 1",
+        "Qubit 0",
+        "All three"
+      ],
+      "explain": "The control comes first. Qubits 1 and 0 are swapped only when qubit 2 is $|1\\rangle$."
+    },
+    {
+      "type": "MCQ",
+      "question": "In `qc.measure(0, 1)`, what do the two numbers mean?",
+      "right": [
+        "Measure qubit 0 and store the result in classical bit 1"
+      ],
+      "wrong": [
+        "Measure qubits 0 and 1",
+        "Measure qubit 1 and store the result in classical bit 0",
+        "Measure qubit 0 one time"
+      ],
+      "explain": "The order is always qubits first, then classical bits."
+    },
+    {
+      "type": "MCQ",
+      "question": "You need a simulation that includes noise from a real device. Which simulator fits?",
+      "right": [
+        "`AerSimulator`"
+      ],
+      "wrong": [
+        "`StatevectorSimulator`",
+        "`UnitarySimulator`",
+        "None, noise needs real hardware"
+      ],
+      "explain": "`AerSimulator` accepts a noise model. The statevector and unitary simulators give the exact, noise-free answer."
+    },
+    {
+      "type": "MCQ",
+      "question": "What does `UnitarySimulator` give you?",
+      "right": [
+        "The matrix of the whole circuit"
+      ],
+      "wrong": [
+        "Counts from many shots",
+        "The noise of each gate",
+        "The Bloch vector of each qubit"
+      ],
+      "explain": "It multiplies all the gates into one unitary matrix, so the circuit must not contain measurements."
+    },
+    {
+      "type": "MCQ",
+      "question": "Three qubits are in a GHZ state. Where does the Bloch vector of any one of them point?",
+      "right": [
+        "Nowhere, it has length zero"
+      ],
+      "wrong": [
+        "Up, to $|0\\rangle$",
+        "Down, to $|1\\rangle$",
+        "Along the x axis"
+      ],
+      "explain": "One qubit of a GHZ state on its own is completely mixed. The information is in the link between the qubits."
+    },
+    {
+      "type": "MCQ",
+      "question": "Which plot shows both the size and the phase of every amplitude on one sphere?",
+      "right": [
+        "The Q-sphere"
+      ],
+      "wrong": [
+        "The counts histogram",
+        "The Bloch sphere of one qubit",
+        "The circuit drawing"
+      ],
+      "explain": "Dots on the Q-sphere show amplitudes by their size and phases by their colour."
+    },
+    {
+      "type": "MCQ",
+      "question": "What are the bars of `plot_state_paulivec` showing?",
+      "right": [
+        "Expectation values of Pauli operators"
+      ],
+      "wrong": [
+        "How often each result came up",
+        "The angle of each gate",
+        "The error rate of each qubit"
+      ],
+      "explain": "Each bar is the average value of one Pauli operator, such as $XX$ or $ZZ$, in that state."
+    },
+    {
+      "type": "MCQ",
+      "question": "What is a fake backend, such as those used with `FakeBackend`?",
+      "right": [
+        "A local copy of a real device’s layout and noise"
+      ],
+      "wrong": [
+        "A real device with a long queue",
+        "A simulator without any errors",
+        "A backend that returns random numbers"
+      ],
+      "explain": "It lets you see how a circuit would do on a real device without waiting for one."
+    },
+    {
+      "type": "MCQ",
+      "question": "What does `least_busy` help you choose?",
+      "right": [
+        "The available device with the shortest queue"
+      ],
+      "wrong": [
+        "The device with the most qubits",
+        "The device with the fewest errors",
+        "The fastest simulator on your computer"
+      ],
+      "explain": "It looks at jobs waiting, not at quality. A quieter device can still have higher error rates."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which of these are Bell states?",
+      "right": [
+        "$(|00\\rangle - |11\\rangle)/\\sqrt{2}$",
+        "$(|01\\rangle + |10\\rangle)/\\sqrt{2}$"
+      ],
+      "wrong": [
+        "$(|00\\rangle + |01\\rangle)/\\sqrt{2}$",
+        "$|11\\rangle$"
+      ],
+      "explain": "In a Bell state neither qubit has a state of its own. $(|00\\rangle + |01\\rangle)/\\sqrt{2}$ is just $|0\\rangle$ next to a superposition."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which plots show the density matrix of a state?",
+      "right": [
+        "City plot",
+        "Hinton plot"
+      ],
+      "wrong": [
+        "Counts histogram",
+        "Circuit drawing"
+      ],
+      "explain": "The city plot draws its entries as towers, and the Hinton plot as squares."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which of these can a noise model describe?",
+      "right": [
+        "Depolarizing errors",
+        "Thermal relaxation, set by $T_1$ and $T_2$",
+        "Readout errors"
+      ],
+      "wrong": [
+        "The number of people waiting for a device"
+      ],
+      "explain": "A noise model covers what goes wrong in gates, while waiting and while reading the result."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which statements about `StatevectorSimulator` are true?",
+      "right": [
+        "It gives the exact amplitudes",
+        "It has no noise"
+      ],
+      "wrong": [
+        "It runs on real hardware",
+        "It can only handle one qubit"
+      ],
+      "explain": "It works out the state itself, so nothing is left to chance until something is measured."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which gates create a superposition when applied to $|0\\rangle$?",
+      "right": [
+        "H",
+        "RY by $\\pi/2$"
+      ],
+      "wrong": [
+        "X",
+        "Z"
+      ],
+      "explain": "X flips $|0\\rangle$ to $|1\\rangle$ and Z leaves it alone. H and a quarter turn about y both give an equal mix."
+    }
+  ]
+}

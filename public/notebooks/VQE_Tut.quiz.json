@@ -1,0 +1,215 @@
+{
+  "show": 5,
+  "questions": [
+    {
+      "type": "MCQ",
+      "question": "What does VQE look for?",
+      "right": [
+        "The lowest eigenvalue of a Hamiltonian"
+      ],
+      "wrong": [
+        "The prime factors of a number",
+        "A marked item in a list",
+        "The fastest circuit for a gate"
+      ],
+      "explain": "That lowest eigenvalue is the ground state energy."
+    },
+    {
+      "type": "MCQ",
+      "question": "What does the variational principle promise about the energy of any trial state?",
+      "right": [
+        "It is never below the ground state energy"
+      ],
+      "wrong": [
+        "It is always equal to the ground state energy",
+        "It is never above the ground state energy",
+        "It falls at every step"
+      ],
+      "explain": "$\\langle\\psi|H|\\psi\\rangle \\ge E_0$, so a lower energy always means a better estimate."
+    },
+    {
+      "type": "MCQ",
+      "question": "Why is VQE called a hybrid algorithm?",
+      "right": [
+        "A quantum computer measures the energy and a classical one updates the parameters"
+      ],
+      "wrong": [
+        "It mixes two kinds of qubit",
+        "It runs on two quantum computers at once",
+        "It uses both H and CX gates"
+      ],
+      "explain": "The two take turns until the energy stops improving."
+    },
+    {
+      "type": "MCQ",
+      "question": "Why does VQE suit today’s devices better than quantum phase estimation?",
+      "right": [
+        "Its circuits are much shallower"
+      ],
+      "wrong": [
+        "It needs no measurements",
+        "It needs no classical computer",
+        "It always finds the exact answer"
+      ],
+      "explain": "Phase estimation needs long circuits, and noise ruins those before they finish."
+    },
+    {
+      "type": "MCQ",
+      "question": "What does the ansatz decide?",
+      "right": [
+        "Which states the circuit can reach"
+      ],
+      "wrong": [
+        "Which optimizer is used",
+        "How many shots are taken",
+        "The energy units"
+      ],
+      "explain": "If the ground state is outside its reach, no choice of parameters will find it."
+    },
+    {
+      "type": "MCQ",
+      "question": "Which rotations does `RealAmplitudes` use?",
+      "right": [
+        "RY only"
+      ],
+      "wrong": [
+        "RX and RZ",
+        "RZ only",
+        "RX, RY and RZ"
+      ],
+      "explain": "RY and CNOT have only real entries, so the amplitudes stay real."
+    },
+    {
+      "type": "MCQ",
+      "question": "In the Ising Hamiltonian $H = \\sum J Z_i Z_j + \\sum h X_i$, what does $h$ set?",
+      "right": [
+        "The strength of the transverse field"
+      ],
+      "wrong": [
+        "The coupling between neighbours",
+        "The number of qubits",
+        "The temperature"
+      ],
+      "explain": "$J$ couples neighbouring spins, while $h$ tries to flip each one."
+    },
+    {
+      "type": "MCQ",
+      "question": "What does the Jordan–Wigner mapping do?",
+      "right": [
+        "Turns fermionic operators into Pauli operators on qubits"
+      ],
+      "wrong": [
+        "Turns qubits into electrons",
+        "Removes noise from the results",
+        "Chooses the starting parameters"
+      ],
+      "explain": "Electrons follow different rules from qubits, so the problem must be translated first. Bravyi–Kitaev is another way."
+    },
+    {
+      "type": "MCQ",
+      "question": "The solver gives the electronic energy of H₂. What must you add to get the total energy?",
+      "right": [
+        "The repulsion between the nuclei"
+      ],
+      "wrong": [
+        "The energy of the optimizer",
+        "The shot noise",
+        "Nothing"
+      ],
+      "explain": "The nuclei are held still, so their repulsion is a fixed number added at the end."
+    },
+    {
+      "type": "MCQ",
+      "question": "A depolarizing channel with strength $p$ acts on two qubits. What replaces the state with probability $p$?",
+      "right": [
+        "The completely mixed state $I/4$"
+      ],
+      "wrong": [
+        "The state $|00\\rangle$",
+        "The state $|11\\rangle$",
+        "The same state with its phase flipped"
+      ],
+      "explain": "$\\rho' = (1-p)\\rho + p\\,I/4$. With probability $p$ all information is lost."
+    },
+    {
+      "type": "MCQ",
+      "question": "Which error do you still have on a perfect device, because you take a limited number of shots?",
+      "right": [
+        "Shot noise"
+      ],
+      "wrong": [
+        "Bit flips",
+        "Phase flips",
+        "Depolarizing noise"
+      ],
+      "explain": "An average over samples always wobbles a little. More shots make it smaller, but never zero."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which are main parts of VQE?",
+      "right": [
+        "Hamiltonian",
+        "Ansatz",
+        "Optimizer"
+      ],
+      "wrong": [
+        "Oracle",
+        "Inverse Fourier transform"
+      ],
+      "explain": "The fourth part is the estimator, which measures the energy."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which are known weak points of VQE?",
+      "right": [
+        "Many measurements are needed",
+        "No guarantee of reaching the ground state",
+        "Large ansätze have many parameters to tune"
+      ],
+      "wrong": [
+        "It only works for hydrogen"
+      ],
+      "explain": "The optimizer can stop in a local minimum, and each energy takes many shots."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which gates does `EfficientSU2` use by default?",
+      "right": [
+        "RY",
+        "RZ",
+        "CNOT"
+      ],
+      "wrong": [
+        "Toffoli",
+        "SWAP"
+      ],
+      "explain": "Layers of RY and RZ turn each qubit, and CNOT entangles them."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which statements about errors are right?",
+      "right": [
+        "A bit flip acts like an X gate",
+        "A phase flip acts like a Z gate"
+      ],
+      "wrong": [
+        "A phase flip turns $|0\\rangle$ into $|1\\rangle$",
+        "A Y error leaves the phase alone"
+      ],
+      "explain": "A Y error is a bit flip and a phase flip together."
+    },
+    {
+      "type": "MSQ",
+      "question": "Which would help a VQE run that gets stuck above the ground state energy?",
+      "right": [
+        "Try other starting parameters",
+        "Use an ansatz that can reach more states"
+      ],
+      "wrong": [
+        "Take fewer shots",
+        "Remove the optimizer"
+      ],
+      "explain": "A new start can avoid a local minimum, and a richer ansatz may include the state you want."
+    }
+  ]
+}

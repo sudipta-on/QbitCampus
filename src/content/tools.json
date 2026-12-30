@@ -1,10 +1,26 @@
 [
   {
     "id": "bloch-sphere",
-    "name": "Bloch Sphere",
+    "name": "Bloch sphere",
     "category": "Visualization",
     "icon": "Circle",
-    "description": "Visualize single-qubit states and rotations on the Bloch sphere.",
+    "description": "Turn a single qubit in 3D.",
     "componentFile": "BlochSphereTool"
+  },
+  {
+    "id": "bb84",
+    "name": "BB84 key exchange",
+    "category": "Cryptography",
+    "icon": "KeyRound",
+    "description": "Share a secret key, one photon at a time.",
+    "componentFile": "Bb84Tool"
+  },
+  {
+    "id": "qft",
+    "name": "Fourier transform",
+    "category": "Algorithms",
+    "icon": "AudioWaveform",
+    "description": "Untwist a wave to find its rhythm.",
+    "componentFile": "QftTool"
   }
 ]

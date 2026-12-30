@@ -1,26 +1,23 @@
-import { useState, useEffect } from "react";
-import { AnimatePresence } from "framer-motion";
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import Router from "./router";
-import QuantumPreloader from "./components/common/QuantumPreloader";
+import { preloadScreens } from "./router/screens";
+import { describePage } from "./lib/seo";
 
 export default function App() {
-    const [isLoading, setIsLoading] = useState(true);
+    const { pathname } = useLocation();
+    useEffect(() => describePage(pathname), [pathname]);
 
+    // Fetch the other tabs once the first screen is up, so switching feels instant
     useEffect(() => {
-        // Simulates the initial quantum state loading sequence
-        const timer = setTimeout(() => {
-            setIsLoading(false);
-        }, 800);
+        const timer = setTimeout(preloadScreens, 1500);
         return () => clearTimeout(timer);
     }, []);
 
     return (
-        <>
-            <AnimatePresence>
-                {isLoading && <QuantumPreloader />}
-            </AnimatePresence>
-
+        <MotionConfig reducedMotion="user">
             <Router />
-        </>
+        </MotionConfig>
     );
 }

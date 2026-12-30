@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+dist-server
+
+# Private guide to adding courses and notebooks
+COURSES.md
+PROJECT.md
+
+# Jupyter's backup copies
+.ipynb_checkpoints

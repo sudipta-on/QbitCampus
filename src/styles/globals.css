@@ -1,155 +1,545 @@
 @import "tailwindcss";
+@import "@fontsource-variable/familjen-grotesk";
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource-variable/atkinson-hyperlegible-mono";
 
 @custom-variant dark (&:is(.dark *));
 
-@theme {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-
-  --color-border: var(--border);
-  --radius: var(--radius);
-
-  --font-sans: 'Inter', system-ui, sans-serif;
+/* ---------------------------------------------------------------------------
+   Light: clean greys with blue. Dark: the greys and blues of VS Code's dark theme.
+   Each colour means something:
+     ground  |0>  blue, which is also the action colour
+     excited |1>  gold
+     phase        copper
+     pair         rose, for gates that act on two qubits as equals
+   Everything else is neutral grey. Gradients stay within one hue.
+   ------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --sunken: #ebedf0;
+  --tint: #dde8fb;
+  --ink: #17191c;
+  --muted: #50565e;
+  --line: #d9dce1;
+  --wire: #a2a8b0;
+  --action: #0b57d0;
+  --action-hover: #0846ab;
+  --on-action: #ffffff;
+  --ground: #0b57d0;
+  --excited: #e5a32e;
+  --excited-ink: #7a5200;
+  --phase: #9c4a22;
+  --pair: #a8327f;
+  --danger: #b3261e;
+  /* Code, in the colours of VS Code's light and dark themes */
+  --code-bg: #f8f8f8;
+  --code-ink: #1f1f1f;
+  --code-key: #0000ff;
+  --code-text: #a31515;
+  --code-note: #007a00;
+  --code-num: #077a51;
+  --code-name: #795e26;
+  /* Tonal gradient for buttons and progress, with white text in both themes. --mark is the logo's */
+  --spec-1: #0846ab;
+  --spec-2: #0f5fdc;
+  --spec-3: #1f6be0;
+  --mark-1: #0846ab;
+  --mark-2: #0f5fdc;
+  --mark-3: #1f6be0;
+  --aura: 8%;
 }
 
-@layer base {
+.dark {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --surface: #252526;
+  --sunken: #181818;
+  --tint: #04395e;
+  --ink: #d4d4d4;
+  --muted: #a6a6a6;
+  --line: #3c3c3c;
+  --wire: #6e6e6e;
+  --action: #4daafc;
+  --action-hover: #7cc1fd;
+  --on-action: #04213a;
+  --ground: #569cd6;
+  --excited: #e2c14f;
+  --excited-ink: #e2c14f;
+  --phase: #d9774f;
+  --pair: #c65fae;
+  --danger: #f88070;
+  --code-bg: #181818;
+  --code-ink: #d4d4d4;
+  --code-key: #569cd6;
+  --code-text: #ce9178;
+  --code-note: #6a9955;
+  --code-num: #b5cea8;
+  --code-name: #dcdcaa;
+  --spec-1: #0067b8;
+  --spec-2: #0078d4;
+  --spec-3: #0078d4;
+  --mark-1: #0078d4;
+  --mark-2: #2a8fe0;
+  --mark-3: #4daafc;
+  --aura: 7%;
+}
+
+/* The Bloch sphere, BB84 and the Fourier transform in the dark: steel blue, and three colours that stay apart from each other (blue, gold, green) */
+.dark :is(.bloch, .bb84, .qft) {
+  --action: #4a9af0;
+  --action-hover: #74b3f5;
+  --tint: #1c3a5c;
+  --wire: #6b7480;
+  --excited: #c08a26;
+  --excited-ink: #dbb060;
+  --phase: #3bb39c;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-tint: var(--tint);
+  --color-wire: var(--wire);
+  --color-phase: var(--phase);
+  --color-pair: var(--pair);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-ground: var(--ground);
+  --color-excited: var(--excited);
+  --color-excited-ink: var(--excited-ink);
+  --color-danger: var(--danger);
+
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-display: "Familjen Grotesk Variable", system-ui, sans-serif;
+  /* Quantum notation: the KaTeX face, so kets match the notebooks */
+  --font-serif: KaTeX_Main, "Times New Roman", serif;
+  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, Menlo, monospace;
+}
+
+/* Heights shared by the fixed bars and everything that must clear them */
+:root {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --topbar: calc(3.5rem + var(--safe-t));
+  --tabbar: calc(4rem + var(--safe-b));
+}
+@media (min-width: 768px) {
   :root {
-    --background: #ffffff;
-    --foreground: #020617;
-
-    --primary: #9333ea;
-    /* Purple */
-    --primary-foreground: #ffffff;
-
-    --secondary: #06b6d4;
-    /* Cyan */
-    --secondary-foreground: #ffffff;
-
-    --accent: #3b82f6;
-    /* Blue */
-    --accent-foreground: #ffffff;
-
-    --muted: #f1f5f9;
-    --muted-foreground: #64748b;
-
-    --card: rgba(255, 255, 255, 0.7);
-    --card-foreground: #020617;
-
-    --border: #e2e8f0;
-    --radius: 1rem;
-  }
-
-  .dark {
-    --background: #020617;
-    /* Dark */
-    --foreground: #f8fafc;
-
-    --primary: #a855f7;
-    --primary-foreground: #ffffff;
-
-    --secondary: #22d3ee;
-    --secondary-foreground: #020617;
-
-    --accent: #60a5fa;
-    --accent-foreground: #020617;
-
-    --muted: #0f172a;
-    --muted-foreground: #94a3b8;
-
-    --card: rgba(2, 6, 23, 0.7);
-    --card-foreground: #f8fafc;
-
-    --border: #1e293b;
+    --topbar: 4rem;
+    --tabbar: 0px;
   }
 }
 
 @layer base {
   * {
-    @apply border-border outline-none;
+    border-color: var(--line);
+    -webkit-tap-highlight-color: transparent;
   }
-
+  html {
+    background: var(--bg);
+    -webkit-text-size-adjust: 100%;
+  }
   body {
-    @apply bg-background text-foreground antialiased selection:bg-primary/30;
+    background: var(--bg);
+    color: var(--ink);
     font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
   }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  p { text-wrap: pretty; }
+  button, a, summary, input { touch-action: manipulation; }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible {
+    outline: 3px solid var(--action);
+    outline-offset: 3px;
+  }
+  ::selection { background: color-mix(in srgb, var(--ground) 30%, transparent); }
 }
 
-@layer utilities {
-  .glass {
-    @apply bg-white/10 backdrop-blur-lg border border-white/20 dark:bg-black/10 dark:border-white/10;
+@layer components {
+  .page { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 font-semibold sm:px-6;
+    transition: background-color 0.15s, transform 0.15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: linear-gradient(100deg, var(--spec-1) 15%, var(--spec-2)) 0 0 / 160% 100%;
+    color: #fff;
+    transition: background-position 0.35s ease-out, transform 0.15s;
+  }
+  .btn-primary:hover { background-position: 100% 0; }
+
+  /* The composer is a workbench: square corners and thin rules, so the circuit is what stands out */
+  .workbench { --radius-sm: 2px; --radius-md: 3px; --radius-lg: 4px; --radius-xl: 4px; }
+  .workbench .btn { border-radius: 4px; }
+
+  .spectrum { background-image: linear-gradient(100deg, var(--spec-1), var(--spec-2) 55%, var(--spec-3)); }
+
+  /* Soft colour in the page behind a hero */
+  .aura {
+    background-image:
+      radial-gradient(46rem 30rem at 88% 12%, color-mix(in srgb, var(--spec-2) var(--aura), transparent), transparent 70%),
+      radial-gradient(40rem 28rem at 60% 62%, color-mix(in srgb, var(--spec-3) calc(var(--aura) * 0.6), transparent), transparent 70%),
+      radial-gradient(44rem 32rem at 4% 50%, color-mix(in srgb, var(--spec-1) var(--aura), transparent), transparent 70%);
   }
 
-  .glass-card {
-    @apply bg-white/40 backdrop-blur-xl border border-white/30 dark:bg-black/40 dark:border-white/10;
+  /* Deep covers for course tiles and the About banner. White text stays readable on every stop */
+  .cover { background: radial-gradient(120% 140% at 85% 0%, var(--c3), transparent 60%), linear-gradient(135deg, var(--c1), var(--c2)); }
+  .cover-0 { --c1: #071f4a; --c2: #0b4bb4; --c3: #1f69d2; }  /* blue */
+  .cover-1 { --c1: #2b1a12; --c2: #7a3c1d; --c3: #a8642c; }  /* copper */
+  .cover-2 { --c1: #1d2426; --c2: #3c4a4d; --c3: #5c6d6c; }  /* steel */
+  .btn-quiet { border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); }
+  .btn-quiet:hover { border-color: var(--action); }
+
+  /* Slider with a 44px touch height */
+  .range { appearance: none; height: 2.75rem; min-width: 0; background: transparent; cursor: pointer; }
+  .range:disabled { opacity: 0.4; cursor: default; }
+  .range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--wire); }
+  .range::-moz-range-track { height: 4px; border-radius: 4px; background: var(--wire); }
+  .range::-webkit-slider-thumb { appearance: none; width: 1.25rem; height: 1.25rem; margin-top: -8px; border-radius: 50%; background: var(--action); }
+  .range::-moz-range-thumb { width: 1.25rem; height: 1.25rem; border: 0; border-radius: 50%; background: var(--action); }
+
+  /* Bloch waves: one wavelength, then over again */
+  @keyframes wave-run { from { transform: translateX(-100px); } to { transform: translateX(0); } }
+
+  /* What a tour is talking about */
+  .guided { outline: 3px solid var(--action); outline-offset: -2px; animation: guided 1s ease-in-out 3; }
+  /* On a single button the tour's own glow does the pointing */
+  button.guided { outline-color: transparent; animation: none; }
+  .tour-window { transition: translate 0.55s cubic-bezier(0.3, 0.9, 0.25, 1), opacity 0.2s; }
+  .tour-glow { position: fixed; left: 0; top: 0; z-index: 58; pointer-events: none; border: 2.5px solid var(--action); transition: opacity 0.2s; box-shadow: 0 0 14px 2px color-mix(in srgb, var(--action) 55%, transparent); }
+  .tour-glow::before, .tour-glow::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--action); opacity: 0; animation: tour-glow 2s ease-out infinite; }
+  .tour-glow::after { animation-delay: 1s; }
+  @keyframes tour-glow { 0% { inset: -2px; opacity: 0.75; } 80%, 100% { inset: -15px; border-radius: 18px; opacity: 0; } }
+  .tour-thread { fill: none; stroke: var(--action); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; transition: opacity 0.2s; animation: tour-thread 0.8s linear infinite; }
+  @keyframes tour-thread { to { stroke-dashoffset: -8; } }
+  .tour-next { animation: tour-next 1.8s ease-out infinite; }
+  @keyframes tour-next { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--action) 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+  @media (prefers-reduced-motion: reduce) { .tour-window { transition: none; } .tour-glow::before, .tour-glow::after, .tour-thread, .tour-next { animation: none; } }
+  @keyframes guided { 50% { outline-color: color-mix(in srgb, var(--action) 25%, transparent); } }
+
+  /* A tool on the front page: line drawings in the colours of the site, and a quiet change when pointed at */
+  .tool { --ball-1: color-mix(in srgb, var(--action) 5%, var(--surface)); --ball-2: color-mix(in srgb, var(--action) 24%, var(--surface)); --ball-line: color-mix(in srgb, var(--action) 80%, var(--ink)); --glass: var(--action); --glass-edge: var(--action); --metal: color-mix(in srgb, var(--ink) 62%, var(--surface)); --photon: var(--excited); transition: background-color 0.3s; }
+  .tool:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--action) 5%, var(--surface)); }
+
+  /* Back to the top: a second arrow waits below the first, and takes its place when pointed at */
+  .to-top { background: var(--surface); box-shadow: 0 10px 28px -10px rgb(10 20 40 / 0.45); transition: opacity 0.25s, translate 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2), scale 0.2s; }
+  .to-top:active { scale: 0.92; }
+  .to-top-away { opacity: 0; translate: 0 24px; pointer-events: none; }
+  .to-top-arrow { transition: translate 0.4s cubic-bezier(0.3, 0.9, 0.3, 1); }
+  .to-top-arrow:last-child { translate: 0 100%; }
+  .to-top:is(:hover, :focus-visible) .to-top-arrow:first-child { translate: 0 -100%; }
+  .to-top:is(:hover, :focus-visible) .to-top-arrow:last-child { translate: 0 0; }
+  .to-top-spark { position: absolute; top: 100%; width: 2.5px; height: 16px; border-radius: 2px; opacity: 0; background: linear-gradient(var(--excited), transparent); }
+  .to-top[data-flying] .to-top-spark { animation: to-top-spark 0.45s ease-out infinite; }
+  .to-top[data-flying] { translate: 0 -10px; }
+  .to-top[data-flying] .to-top-arrow { animation: to-top-arrow 0.5s linear infinite; }
+  .to-top[data-flying] .to-top-arrow:last-child { animation-delay: -0.25s; }
+  /* On a notebook: the share read while the page moves, the arrow when it rests or is pointed at */
+  .to-top-arrows, .to-top-count { transition: opacity 0.2s, scale 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+  .to-top-count, .to-top[data-count]:not(:hover, :focus-visible) .to-top-arrows { opacity: 0; scale: 0.6; }
+  .to-top[data-count]:not(:hover, :focus-visible) .to-top-count { opacity: 1; scale: 1; }
+  .to-top-electron { transition: rotate 0.6s cubic-bezier(0.3, 1.5, 0.5, 1); }
+  .to-top-electron::before { content: ""; position: absolute; left: calc(50% - 5.5px); top: -2.5px; width: 11px; height: 11px; border-radius: 50%; background: var(--excited); border: 2px solid var(--surface); }
+  /* Pressed, the electron races round and drags a tail behind it */
+  .to-top-orbit::before { content: ""; position: absolute; inset: -1px; border-radius: 50%; opacity: 0; transition: opacity 0.2s; background: conic-gradient(from 0deg, transparent 45%, var(--excited)); mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+  .to-top[data-flying] .to-top-orbit { animation: to-top-orbit 0.55s linear infinite; }
+  .to-top[data-flying] .to-top-orbit::before { opacity: 1; }
+  .to-top[data-flying] .to-top-electron { rotate: 0deg !important; transition: none; }
+  @keyframes to-top-orbit { to { transform: rotate(1turn); } }
+  @keyframes to-top-spark { from { opacity: 0.95; transform: translateY(-2px); } to { opacity: 0; transform: translateY(20px); } }
+  @keyframes to-top-arrow { from { translate: 0 100%; } to { translate: 0 -100%; } }
+  @media (prefers-reduced-motion: reduce) { .to-top, .to-top-arrow, .to-top-arrows, .to-top-count, .to-top-electron { transition: none; } .to-top[data-flying] :is(.to-top-spark, .to-top-arrow) { animation: none; } }
+
+  /* Room at the end of the page, so the button never sits on the footer's links */
+  @media (max-width: 80rem) { body:has(.to-top) footer { padding-bottom: calc(var(--tabbar) + 5.5rem) !important; } }
+
+  /* The way from the landing page's circuit into the composer: its extra gates rise as you point at it */
+  .lab-more { background: linear-gradient(100deg, color-mix(in srgb, var(--action) 9%, var(--surface)), var(--surface) 62%); }
+  .lab-gate { opacity: 0.8; transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s; }
+  .lab-more:is(:hover, :focus-visible) .btn { border-color: var(--action); color: var(--action); }
+  .lab-more:is(:hover, :focus-visible) .lab-gate { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) { .lab-more:is(:hover, :focus-visible) .lab-gate { transform: translateY(-5px); } }
+
+  /* The name of a piece on the BB84 bench */
+  .instrument { animation: instrument 0.2s ease-out; }
+  @keyframes instrument { from { opacity: 0; transform: translateY(4px); } }
+
+  /* The composer's floating alert: dark on a light page, raised grey on a dark one */
+  .toast { background: #1b2027; color: #fff; box-shadow: 0 1px 2px rgb(10 20 40 / 0.2), 0 14px 36px -8px rgb(10 20 40 / 0.45); --beam: #7db4ff; }
+  .dark .toast { background: #34383f; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 16px 40px -6px rgb(0 0 0 / 0.7); }
+  .toast-bad { --beam: #ff9d8f; }
+  .toast-tile { background: color-mix(in srgb, var(--beam) 22%, transparent); color: var(--beam); }
+  .toast-note { color: rgb(255 255 255 / 0.78); }
+  .toast-back { color: var(--beam); transition: background-color 0.15s; }
+  .toast-back:hover { background: rgb(255 255 255 / 0.1); }
+  .toast-back:focus-visible { outline-color: #fff; outline-offset: -3px; }
+  .toast-wire { position: absolute; inset: auto 0 0; height: 2px; background: linear-gradient(90deg, transparent, var(--beam)); transform-origin: left; animation: toast-wire linear both; }
+  .toast-wire::after { content: ""; position: absolute; right: 0; bottom: 0; width: 14px; height: 2px; background: #fff; box-shadow: 0 0 8px 2px var(--beam); }
+  @keyframes toast-wire { from { transform: translateX(-100%); } to { transform: none; } }
+
+  /* Tool launcher: a tile's picture plays while the tile is pointed at or focused, and on touch screens while the launcher is open */
+  .tool-art * { animation: 0s ease-in-out infinite paused; }
+  /* The arrow on links: one leaves, the next follows it in */
+  .go { position: relative; display: inline-block; flex-shrink: 0; overflow: hidden; }
+  .go svg { position: absolute; inset: 0; transition: translate 0.45s cubic-bezier(0.65, 0, 0.2, 1); }
+  .go svg:last-child { translate: -110% 0; }
+  .go-out svg:last-child { translate: -110% 110%; }
+  :is(a, button):is(:hover, :focus-visible) .go svg:first-child { translate: 110% 0; }
+  :is(a, button):is(:hover, :focus-visible) .go-out svg:first-child { translate: 110% -110%; }
+  :is(a, button):is(:hover, :focus-visible) .go svg:last-child { translate: 0 0; }
+  .go-round { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--line); border-radius: 50%; transition: background-color 0.3s, border-color 0.3s, color 0.3s; }
+  :is(a, button):is(:hover, :focus-visible) .go-round { background: var(--action); border-color: var(--action); color: var(--on-action); }
+  @media (prefers-reduced-motion: reduce) { .go svg { transition: none; } }
+
+  /* The Playground's tiles: plain panels, with one blue for whatever moves in the picture */
+  .tile {
+    --tile-pop: var(--action); --tile-line: #6d7c92; --tile-lit: #f5f8fd; --tile-shade: #d3dff0;
+    background: var(--surface); border: 1px solid var(--line);
+  }
+  .dark .tile { --tile-line: #8794a6; --tile-lit: #37424f; --tile-shade: #232a33; }
+  @media (hover: hover) { .tile:hover { translate: 0 -4px; box-shadow: 0 24px 40px -30px rgb(10 20 40 / 0.35); } }
+  @media (prefers-reduced-motion: reduce) { .tile:hover { translate: none; } }
+
+  .tool-art .art-arrow { transform: rotate(38deg); transform-origin: 48px 31px; animation-name: art-arrow; animation-duration: 3.2s; animation-timing-function: linear; }
+  :is(button, a):is(:hover, :focus-visible) > .tool-art * { animation-play-state: running; }
+  @media (hover: none) { .tool-art * { animation-play-state: running; } }
+  @keyframes art-arrow { 0%, 100% { transform: rotate(38deg); } 25% { transform: rotate(0) scaleY(0.62); } 50% { transform: rotate(-38deg); } 75% { transform: rotate(0) scaleY(0.95); } }
+  .tool-art .art-photon { animation-name: art-photon; animation-duration: 1.8s; animation-timing-function: linear; }
+  @keyframes art-photon { to { transform: translateX(76px); } }
+
+  /* While time runs, plots follow it exactly instead of easing after it */
+  [data-ticking] :is([aria-label="Results"], [aria-label="State"], [aria-label="Circuit"]) * { transition-duration: 0s !important; }
+
+  /* Sliding highlight, see Slide.tsx */
+  .slide-pill { transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s; }
+  /* Navbar line: glides to the link under the mouse, then home again */
+  .slide-line { transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s; }
+
+  /* Logo: hover sends the qubit round its orbit, and the core leans towards the pointer */
+  .logo-orbit { transform-origin: 30px 30px; transition: transform 0.9s cubic-bezier(0.4, 0, 0.15, 1); }
+  .logo-core { translate: var(--lean, 0 0); transition: translate 0.25s ease-out; }
+  @media (hover: hover) { .brand:hover .logo-orbit { transform: rotate(360deg); } }
+  .brand:focus-visible .logo-orbit { transform: rotate(360deg); }
+
+  .icon-btn {
+    @apply inline-flex size-11 items-center justify-center rounded-full;
+    transition: background-color 0.15s;
+  }
+  .icon-btn:hover, .icon-btn:active { background: var(--sunken); }
+
+  .text-link {
+    color: var(--action);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
   }
 
-  .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary via-secondary to-accent;
+  /* Kets are set in the same face KaTeX uses, so they match the notebooks */
+  .ket { font-family: KaTeX_Main, "Times New Roman", serif; white-space: nowrap; }
+
+  /* Frosted glass: blurred page behind and a lit upper edge */
+  .bar-surface {
+    border-color: color-mix(in srgb, var(--ink) 11%, transparent);
+    background: color-mix(in srgb, var(--surface) 76%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(1.7); /* first, or the build drops the standard one */
+    backdrop-filter: blur(22px) saturate(1.7);
   }
+  /* The bar at the top: clear until the page moves under it */
+  .topbar { border-bottom: 1px solid transparent; transition: background-color 0.25s, border-color 0.25s; }
+  .topbar[data-under] { border-color: color-mix(in srgb, var(--ink) 11%, transparent); background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+  @media (prefers-reduced-transparency: reduce) { .topbar[data-under] { background: var(--surface); } }
+  @media (prefers-reduced-transparency: reduce) { .bar-surface { background: var(--surface); } }
+
+  /* Dropdown panel, see Menu.tsx */
+  .menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    min-width: 12rem;
+    max-width: min(22rem, calc(100vw - 1rem));
+    max-height: min(26rem, 70vh);
+    overflow-y: auto;
+    padding: 0.4rem;
+    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    border-radius: 1rem;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 24px 50px -20px rgb(0 0 0 / 0.4);
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+    transition: opacity 0.18s, transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1), overlay 0.2s allow-discrete, display 0.2s allow-discrete;
+  }
+  .menu:popover-open { opacity: 1; transform: none; }
+  @starting-style { .menu:popover-open { opacity: 0; transform: translateY(-6px) scale(0.97); } }
 }
 
+/* 3D view: vertical swipes scroll the page, sideways ones rotate the model.
+   OrbitControls sets touch-action inline, hence !important. */
+.model-3d canvas { touch-action: pan-y !important; }
 
+/* Theme change: ThemeProvider washes the new page over the old one as a wave with a gold crest. Colour
+   transitions pause meanwhile, so everything inside the circle is already done. */
+.theme-reveal::view-transition-old(root),
+.theme-reveal::view-transition-new(root),
+.theme-reveal::view-transition-new(theme-crest) { animation: none; mix-blend-mode: normal; }
+.theme-reveal::view-transition { background: var(--ink); }
+.theme-crest { position: fixed; inset: 0; pointer-events: none; view-transition-name: theme-crest; background: linear-gradient(100deg, #0f5fdc, #e5a32e 45%, #c8652f); }
+.theme-reveal *:not(.slide-pill):not(.slide-line), .theme-reveal *::before, .theme-reveal *::after { transition: none !important; }
 
-/* Navbar */
-:root {
+/* ---------------------------------------------------------------- Skeletons */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 65%, transparent), transparent);
+  animation: sweep 1.5s ease-in-out infinite;
+}
+.dark .skeleton::after {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 10%, transparent), transparent);
+}
+/* Wait a beat so quick loads never flash a skeleton */
+.skeleton-page { animation: appear 0.2s 0.12s both; }
 
-  --background: #ffffff;
+.screen { animation: screen-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
 
-  --foreground: #111827;
-
-  --card: #ffffff;
-
-  --border: #e5e7eb;
-
-  --primary: #22d3ee;
-
-  --secondary: #7c3aed;
-
+@keyframes sweep { to { transform: translateX(100%); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes screen-in { from { opacity: 0; } }
+@media (max-width: 767px) {
+  @keyframes screen-in { from { opacity: 0; transform: translateX(18px); } }
 }
 
-.dark {
-
-  --background: #030712;
-
-  --foreground: #f8fafc;
-
-  --card: #0f172a;
-
-  --border: #1e293b;
-
-  --primary: #22d3ee;
-
-  --secondary: #8b5cf6;
-
+/* ------------------------------------------------------------- Bottom sheet */
+.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 34rem;
+  max-height: 82dvh;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  transform: translateY(100%);
+  transition: transform 0.32s cubic-bezier(0.2, 0.85, 0.3, 1), overlay 0.32s allow-discrete, display 0.32s allow-discrete;
+}
+.sheet-wide { max-width: 68rem; max-height: 92dvh; }
+.sheet[open] { transform: none; }
+/* Opened from a button on a large screen: it grows out of that button, just below it */
+@media (min-width: 64rem) {
+  .sheet-from {
+    --w: min(68rem, 100vw - 2rem);
+    --left: clamp(1rem, var(--x) - 2rem, 100vw - var(--w) - 1rem);
+    inset: calc(var(--y) + 0.5rem) auto auto var(--left);
+    width: var(--w);
+    margin: 0;
+    max-height: calc(100dvh - var(--y) - 1.5rem);
+    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    border-radius: 1rem;
+    opacity: 0;
+    transform: scale(0.92);
+    transform-origin: calc(var(--x) - var(--left)) 0;
+    box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.45);
+    transition: transform 0.24s cubic-bezier(0.2, 0.85, 0.3, 1), opacity 0.18s, overlay 0.24s allow-discrete, display 0.24s allow-discrete;
+  }
+  .sheet-from:not(.sheet-wide) { --w: 28rem; }
+  .sheet-from[open] { opacity: 1; }
+  .sheet-from::backdrop { background: rgb(8 17 31 / 0.3); }
+}
+.sheet::backdrop {
+  background: rgb(8 17 31 / 0.55);
+  opacity: 0;
+  transition: opacity 0.3s, overlay 0.3s allow-discrete, display 0.3s allow-discrete;
+}
+.sheet[open]::backdrop { opacity: 1; }
+@starting-style {
+  .sheet[open] { transform: translateY(100%); }
+  @media (min-width: 64rem) { .sheet-from[open] { opacity: 0; transform: scale(0.92); } }
+  .sheet[open]::backdrop { opacity: 0; }
 }
 
-body {
+/* ----------------------------------------------------------------- Notebook */
+.notebook { overflow-wrap: break-word; }
+.notebook > * + * { margin-top: 1.5rem; }
+.nb-md > * + *, .nb-md div > * + * { margin-top: 0.85em; }
+.nb-md h1, .nb-md h2 { font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2rem); margin-top: 1.4em; scroll-margin-top: calc(var(--topbar) + 1.5rem); }
+.nb-md h3 { font-size: 1.3rem; margin-top: 1.3em; }
+.nb-md h4 { font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; margin-top: 1.2em; }
+.notebook > :first-child :is(h1, h2):first-of-type, .nb-md > :first-child, .nb-md > div:first-child > :first-child { margin-top: 0; }
+.nb-md [id] { scroll-margin-top: calc(var(--topbar) + 1.5rem); }
+.nb-md ul { list-style: disc; padding-left: 1.35rem; }
+.nb-md ol { list-style: decimal; padding-left: 1.35rem; }
+.nb-md li + li { margin-top: 0.35em; }
+.nb-md li::marker { color: var(--muted); }
+.nb-md a { color: var(--action); text-decoration: underline; text-underline-offset: 0.18em; }
+.nb-md hr { border-color: var(--line); margin-block: 1.75rem; }
+.nb-md img { max-width: 100%; height: auto; border-radius: 0.5rem; background: #fff; }
+.nb-md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--sunken);
+}
+.nb-md pre { overflow-x: auto; padding: 1rem; border-radius: 0.75rem; background: var(--code-bg); color: var(--code-ink); font-size: 0.875rem; }
+.nb-md blockquote { padding-left: 1rem; border-left: 3px solid var(--ground); color: var(--muted); }
+.nb-md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.nb-md th, .nb-md td { padding: 0.55rem 0.85rem; border: 1px solid var(--line); text-align: left; }
+.nb-md th { background: var(--sunken); font-weight: 600; }
+.nb-md details { padding: 0.9rem 1.1rem; border-radius: 0.75rem; background: var(--sunken); }
+.nb-md summary { font-weight: 600; color: var(--action); }
+.nb-md .nb-callout { padding: 0.9rem 1.1rem; border-radius: 0.75rem; background: color-mix(in srgb, var(--ground) 13%, var(--surface)); }
+.nb-md .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 0.35rem; }
 
-  background: var(--background);
+.nb-code pre { margin: 0; overflow-x: auto; padding: 1rem 1.15rem; font-family: var(--font-mono); font-size: 0.875rem; line-height: 1.65; tab-size: 4; }
+.nb-code .hljs-keyword, .nb-code .hljs-literal { color: var(--code-key); }
+.nb-code .hljs-string { color: var(--code-text); }
+.nb-code .hljs-comment { color: var(--code-note); }
+.nb-code .hljs-number { color: var(--code-num); }
+.nb-code .hljs-title, .nb-code .hljs-built_in { color: var(--code-name); }
 
-  color: var(--foreground);
-
-  transition:
-    background .35s ease,
-    color .35s ease;
-
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .skeleton::after { display: none; }
 }
 
-.notebook-content {
-  font-family: "Times New Roman", Times, serif;
-}
+/* Quiz text is written like a notebook's, but sits inside rows and buttons */
+.quiz-text .nb-md { font-size: inherit; line-height: inherit; }
+.quiz-text .nb-md p { margin: 0; max-width: none; }
+/* Nothing floats over a question on a small screen */
+@media (max-width: 64rem) { body:has(.quiz[data-asking]) .to-top { visibility: hidden; } }
+.quiz-ring { animation: quiz-ring 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes quiz-ring { from { stroke-dasharray: 0 100; } }
+@media (prefers-reduced-motion: reduce) { .quiz-ring { animation: none; } }

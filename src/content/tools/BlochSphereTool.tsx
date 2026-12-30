@@ -1,1052 +1,490 @@
-import { useNavigate } from "react-router-dom";
-import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
-import { Canvas } from "@react-three/fiber";
-import { Line, Html, OrbitControls } from "@react-three/drei";
-import * as THREE from "three";
-import {
-    LuRotateCcw, LuUndo2, LuDownload, LuSun, LuMoon, LuEye, LuX, LuChevronDown, LuAtom, LuPin, LuPinOff, LuMinus, LuMaximize2, LuFocus, LuSlidersHorizontal, LuWaves, LuMove,
-} from "react-icons/lu";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { animate, useReducedMotion } from "framer-motion";
+import { AudioLines, Copy, Download, Gauge, Grid2x2, ImageDown, LayoutDashboard, Maximize2, Minimize2, Redo2, Sigma, Rotate3d, RotateCcw, Signpost, SlidersHorizontal, Undo2 } from "lucide-react";
+import Ket from "../../components/common/Ket";
+import Menu from "../../components/common/Menu";
+import Slide from "../../components/common/Slide";
+import ThemeSwitch from "../../components/common/ThemeSwitch";
+import { useTheme } from "../../components/common/ThemeProvider";
+import AngleDial from "../../components/composer/AngleDial";
+import Sphere, { type Look, type Room, type Shot } from "../../components/bloch/Sphere";
+import Waves from "../../components/bloch/Waves";
+import { COLORS } from "../../components/bloch/colors";
+import Float from "../../components/tools/Float";
+import Tour from "../../components/tools/Tour";
+import { useDesk, type Desk } from "../../components/tools/useDesk";
+import ToolBar from "../../components/tools/ToolBar";
+import { angles, apply, arc, BASES, between, chance, complexText, fromVec, GATES, toVec, uTurn, type BasisName, type Qubit, type Turn } from "../../lib/bloch";
+import { angleText, type GateId } from "../../lib/composer";
+import { matrix } from "../../lib/engine";
+import { download } from "../../lib/download";
+import { drawFigure } from "../../lib/figure";
+import { norm, type Vec } from "../../lib/qubit";
 
-/* ============================================================================
- * COMPLEX ALGEBRA & CANONICAL QUANTUM STATE ENGINE
- * ==========================================================================*/
+/** One thing that happened to the qubit */
+interface Step { label: string; turn: Turn; from: Qubit; to: Qubit; kind: "gate" | "set" | "read" }
 
-interface C {
-    re: number;
-    im: number;
+/** Where the qubit can start: either state of any basis */
+const STARTS: { label: string; says: string; at: Vec }[] = [
+    { label: "0", says: "zero", at: [0, 0, 1] }, { label: "+", says: "plus", at: [1, 0, 0] }, { label: "+i", says: "plus i", at: [0, 1, 0] },
+    { label: "1", says: "one", at: [0, 0, -1] }, { label: "−", says: "minus", at: [-1, 0, 0] }, { label: "−i", says: "minus i", at: [0, -1, 0] },
+];
+const SETTINGS = "qbitcampus-bloch-settings-2";
+const USUAL: { look: Look; start: number } = { look: { trail: true, angles: true, axis: true, thickness: 0.006, length: 10, arrow: null, path: null }, start: 0 };
+/** What was chosen last time, as far as it still makes sense */
+function remembered(): typeof USUAL {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
+        const look = { ...USUAL.look };
+        for (const key of ["trail", "angles", "axis"] as const) if (typeof saved.look?.[key] === "boolean") look[key] = saved.look[key];
+        for (const [key, low, high] of [["thickness", 0.002, 0.04], ["length", 1, 40]] as const) if (saved.look?.[key] >= low && saved.look[key] <= high) look[key] = saved.look[key];
+        for (const key of ["arrow", "path"] as const) if (/^#[\da-f]{6}$/i.test(saved.look?.[key])) look[key] = saved.look[key];
+        return { look, start: STARTS[saved.start] ? saved.start : 0 };
+    } catch { return USUAL; }
 }
-const c = (re: number, im = 0): C => ({ re, im });
-const cAdd = (a: C, b: C): C => ({ re: a.re + b.re, im: a.im + b.im });
-const cSub = (a: C, b: C): C => ({ re: a.re - b.re, im: a.im - b.im });
-const cMul = (a: C, b: C): C => ({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re });
-const cScale = (a: C, s: number): C => ({ re: a.re * s, im: a.im * s });
-const cExpI = (t: number): C => ({ re: Math.cos(t), im: Math.sin(t) });
-const cAbs = (a: C) => Math.hypot(a.re, a.im);
-const cAbs2 = (a: C) => a.re * a.re + a.im * a.im;
+const TABS = [["gates", "Gates", Grid2x2], ["rotate", "Rotate", Rotate3d], ["measure", "Measure", Gauge], ["waves", "Waves", AudioLines], ["view", "Settings", SlidersHorizontal]] as const;
+const RAIL = [["state", "State", Sigma], ["measure", "Measure", Gauge], ["gates", "Gates", Grid2x2], ["rotate", "Rotate", Rotate3d], ["waves", "Waves", AudioLines], ["view", "Settings", SlidersHorizontal]] as const;
+type Tab = (typeof TABS)[number][0];
+type Pane = Tab | "state";
 
-type Mat2 = [[C, C], [C, C]];
-
-export interface QuantumState {
-    alpha: C; // |0⟩ amplitude
-    beta: C;  // |1⟩ amplitude
-}
-
-/** 2x2 Matrix-Vector Multiplication directly in Hilbert space */
-const matVecState = (M: Mat2, state: QuantumState): QuantumState => ({
-    alpha: cAdd(cMul(M[0][0], state.alpha), cMul(M[0][1], state.beta)),
-    beta: cAdd(cMul(M[1][0], state.alpha), cMul(M[1][1], state.beta)),
-});
-
-/** Enforces strict ‖ψ‖ = 1 to prevent floating-point norm drift */
-const normalizeState = (state: QuantumState): QuantumState => {
-    const norm = Math.hypot(cAbs(state.alpha), cAbs(state.beta));
-    if (norm < 1e-12) return { alpha: c(1, 0), beta: c(0, 0) };
-    const invNorm = 1 / norm;
+/** On wide screens every panel is a window of its own. The ball keeps the middle, between a column of windows on each side. */
+const PANES: Record<Pane, { title: string; side: "left" | "right" }> = {
+    state: { title: "State", side: "left" }, measure: { title: "Measurement", side: "left" }, gates: { title: "Gates", side: "right" },
+    rotate: { title: "Rotate", side: "right" }, waves: { title: "Amplitude waves", side: "left" }, view: { title: "Settings", side: "right" },
+};
+const WIDTH = { left: 372, right: 332 };
+const SLIM = 300; // both sides, below 1200px
+const layout = (): Desk<Pane> => {
+    const roomy = innerWidth >= 1200;
+    const at = (side: "left" | "right", y: number, z: number, open: boolean) => ({ open, folded: false, side, x: 12, y, z });
+    const second = roomy ? 236 : 264;
     return {
-        alpha: cScale(state.alpha, invNorm),
-        beta: cScale(state.beta, invNorm),
+        state: at("left", 12, 1, true), measure: at("left", second, 2, true), waves: at("left", second, 3, false),
+        gates: at("right", 12, 4, true), rotate: at("right", 396, 5, roomy && innerHeight >= 800), view: at("right", 396, 6, false),
     };
 };
+const wideScreen = matchMedia("(min-width: 960px)");
+const roomyScreen = matchMedia("(min-width: 1200px)");
+const useMatch = (m: MediaQueryList) => useSyncExternalStore((f) => { m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, () => m.matches);
 
-/** Derives theta and phi for 3D Bloch sphere rendering without discarding global phase */
-const stateToBloch = (state: QuantumState): { theta: number; phi: number } => {
-    const r0 = cAbs(state.alpha);
-    const r1 = cAbs(state.beta);
-    const theta = 2 * Math.atan2(r1, r0);
-
-    // Singularity protection at poles
-    if (r1 < 1e-10) return { theta: 0, phi: 0 };
-    if (r0 < 1e-10) {
-        const phi = Math.atan2(state.beta.im, state.beta.re) - Math.atan2(state.alpha.im, state.alpha.re);
-        return { theta: Math.PI, phi: ((phi % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) };
-    }
-
-    const phase0 = Math.atan2(state.alpha.im, state.alpha.re);
-    const phase1 = Math.atan2(state.beta.im, state.beta.re);
-    let phi = phase1 - phase0;
-    phi = ((phi % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-
-    return { theta, phi };
-};
-
-/** Calculates Pauli Expectation Values <X>, <Y>, <Z> directly from state amplitudes */
-const getExpectationValues = (state: QuantumState) => {
-    const { alpha: a, beta: b } = state;
-    // <X> = 2 * Re(a* * b)
-    const ex = 2 * (a.re * b.re + a.im * b.im);
-    // <Y> = 2 * Im(a* * b)
-    const ey = 2 * (a.re * b.im - a.im * b.re);
-    // <Z> = |a|² - |b|²
-    const ez = cAbs2(a) - cAbs2(b);
-    return { ex, ey, ez };
-};
-
-// --- Single-qubit Unitary Gates ----------------------------------------------
-const SQRT1_2 = 1 / Math.sqrt(2);
-const GATE: Record<string, Mat2> = {
-    I: [[c(1), c(0)], [c(0), c(1)]],
-    X: [[c(0), c(1)], [c(1), c(0)]],
-    Y: [[c(0), c(0, -1)], [c(0, 1), c(0)]],
-    Z: [[c(1), c(0)], [c(0), c(-1)]],
-    H: [[c(SQRT1_2), c(SQRT1_2)], [c(SQRT1_2), c(-SQRT1_2)]],
-    S: [[c(1), c(0)], [c(0), c(0, 1)]],
-    Sdag: [[c(1), c(0)], [c(0), c(0, -1)]],
-    T: [[c(1), c(0)], [c(0), cExpI(Math.PI / 4)]],
-    Tdag: [[c(1), c(0)], [c(0), cExpI(-Math.PI / 4)]],
-    SX: [[c(0.5, 0.5), c(0.5, -0.5)], [c(0.5, -0.5), c(0.5, 0.5)]],
-};
-
-const Rx = (theta: number): Mat2 => {
-    const cc = Math.cos(theta / 2), s = Math.sin(theta / 2);
-    return [[c(cc), c(0, -s)], [c(0, -s), c(cc)]];
-};
-const Ry = (theta: number): Mat2 => {
-    const cc = Math.cos(theta / 2), s = Math.sin(theta / 2);
-    return [[c(cc), c(-s)], [c(s), c(cc)]];
-};
-const Rz = (theta: number): Mat2 => {
-    const half = theta / 2;
-    return [[cExpI(-half), c(0)], [c(0), cExpI(half)]];
-};
-const Rn = (nx: number, ny: number, nz: number, theta: number): Mat2 => {
-    const norm = Math.hypot(nx, ny, nz) || 1;
-    nx /= norm; ny /= norm; nz /= norm;
-    const cc = Math.cos(theta / 2), s = Math.sin(theta / 2);
-    return [
-        [c(cc, -s * nz), c(-s * ny, -s * nx)],
-        [c(s * ny, -s * nx), c(cc, s * nz)],
-    ];
-};
-const U3 = (theta: number, phi: number, lambda: number): Mat2 => {
-    const cc = Math.cos(theta / 2), s = Math.sin(theta / 2);
-    return [
-        [c(cc), cScale(cExpI(lambda), -s)],
-        [cScale(cExpI(phi), s), cScale(cExpI(phi + lambda), cc)],
-    ];
-};
-
-const basisAnalysis = (state: QuantumState) => {
-    const { alpha: a0, beta: a1 } = state;
-    const iA1 = cMul(c(0, 1), a1);
-    const xPlus = cScale(cAdd(a0, a1), SQRT1_2);
-    const xMinus = cScale(cSub(a0, a1), SQRT1_2);
-    const yPlus = cScale(cSub(a0, iA1), SQRT1_2);
-    const yMinus = cScale(cAdd(a0, iA1), SQRT1_2);
-    return {
-        z0: { amp: a0, p: cAbs2(a0) },
-        z1: { amp: a1, p: cAbs2(a1) },
-        xPlus: { amp: xPlus, p: cAbs2(xPlus) },
-        xMinus: { amp: xMinus, p: cAbs2(xMinus) },
-        yPlus: { amp: yPlus, p: cAbs2(yPlus) },
-        yMinus: { amp: yMinus, p: cAbs2(yMinus) },
-    };
-};
-
-/* ============================================================================
- * GEOMETRY & FORMATTING HELPERS
- * ==========================================================================*/
-
-const sphericalToCartesian = (theta: number, phi: number): THREE.Vector3 =>
-    new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi));
-
-const generateArcPoints = (start: THREE.Vector3, end: THREE.Vector3, steps = 24): THREE.Vector3[] => {
-    const s = start.clone().normalize();
-    const e = end.clone().normalize();
-    if (s.distanceTo(e) < 1e-4) return [s];
-    const q = new THREE.Quaternion().setFromUnitVectors(s, e);
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= steps; i++) {
-        const step = new THREE.Quaternion().slerp(q, i / steps);
-        pts.push(s.clone().applyQuaternion(step));
-    }
-    return pts;
-};
-
-const fmtComplexLatex = (z: C, digits = 3) => {
-    if (Math.abs(z.im) < 1e-4) return z.re.toFixed(digits);
-    if (Math.abs(z.re) < 1e-4) return `${z.im >= 0 ? "" : "-"}${Math.abs(z.im).toFixed(digits)}i`;
-    const sign = z.im >= 0 ? "+" : "-";
-    return `${z.re.toFixed(digits)} ${sign} ${Math.abs(z.im).toFixed(digits)}i`;
-};
-
-const rad2deg = (r: number) => (r * 180) / Math.PI;
-const deg2rad = (d: number) => (d * Math.PI) / 180;
-
-type InitialStateKey = "0" | "plus" | "i";
-const INITIAL_STATE_MAP: Record<InitialStateKey, { state: QuantumState; label: string }> = {
-    "0": { state: { alpha: c(1, 0), beta: c(0, 0) }, label: "|0⟩" },
-    plus: { state: { alpha: c(SQRT1_2, 0), beta: c(SQRT1_2, 0) }, label: "|+⟩" },
-    i: { state: { alpha: c(SQRT1_2, 0), beta: c(0, SQRT1_2) }, label: "|+i⟩" },
-};
-
-/* ============================================================================
- * RESEARCH-GRADE VISUAL THEMES
- * ==========================================================================*/
-
-export type ThemeMode = "ibm" | "light" | "cyberpunk";
-export interface ThemePalette {
-    bg: string; headerBg: string; panelBg: string; borderColor: string;
-    textColor: string; accentColor: string; subtextColor: string; canvasBg: string;
-    vectorDefault: string; trailDefault: string; poleAxisColor: string;
-}
-export const THEMES: Record<ThemeMode, ThemePalette> = {
-    ibm: {
-        bg: "#0B0F19", headerBg: "rgba(15, 23, 42, 0.92)", panelBg: "rgba(15, 23, 42, 0.88)",
-        borderColor: "rgba(99, 102, 241, 0.28)", textColor: "#F8FAFC", accentColor: "#818CF8",
-        subtextColor: "#94A3B8", canvasBg: "radial-gradient(ellipse at center, #1E1B4B 0%, #0B0F19 100%)",
-        vectorDefault: "#6366F1", trailDefault: "#10B981", poleAxisColor: "#F59E0B",
-    },
-    light: {
-        bg: "#F8FAFC", headerBg: "rgba(255, 255, 255, 0.94)", panelBg: "rgba(255, 255, 255, 0.9)",
-        borderColor: "rgba(203, 213, 225, 0.8)", textColor: "#0F172A", accentColor: "#2563EB",
-        subtextColor: "#64748B", canvasBg: "radial-gradient(ellipse at center, #FFFFFF 0%, #F1F5F9 100%)",
-        vectorDefault: "#2563EB", trailDefault: "#059669", poleAxisColor: "#D97706",
-    },
-    cyberpunk: {
-        bg: "#0F172A", headerBg: "rgba(30, 41, 59, 0.94)", panelBg: "rgba(30, 41, 59, 0.9)",
-        borderColor: "rgba(148, 163, 184, 0.25)", textColor: "#F1F5F9", accentColor: "#38BDF8",
-        subtextColor: "#94A3B8", canvasBg: "radial-gradient(ellipse at center, #1E293B 0%, #0F172A 100%)",
-        vectorDefault: "#38BDF8", trailDefault: "#F43F5E", poleAxisColor: "#FACC15",
-    },
-};
-
-/* ============================================================================
- * WIDGET SYSTEM
- * ==========================================================================*/
-
-export interface WidgetState {
-    id: string; title: string; x: number; y: number; zIndex: number;
-    open: boolean; pinned: boolean; minimized: boolean;
-    width?: number; height?: number; resizable?: boolean;
-}
-
-interface DraggableWidgetProps {
-    widget: WidgetState; theme: ThemePalette; fontScale: number;
-    onBringToFront: (id: string) => void;
-    onClose: (id: string) => void;
-    onTogglePin: (id: string) => void;
-    onToggleMinimize: (id: string) => void;
-    onMove: (id: string, x: number, y: number) => void;
-    onResize?: (id: string, width: number, height: number) => void;
-    children: React.ReactNode;
-}
-
-const clampToViewport = (x: number, y: number) => {
-    const maxX = Math.max(8, (typeof window !== "undefined" ? window.innerWidth : 1200) - 120);
-    const maxY = Math.max(8, (typeof window !== "undefined" ? window.innerHeight : 800) - 60);
-    return { x: Math.min(Math.max(x, 4), maxX), y: Math.min(Math.max(y, 64), maxY) };
-};
-
-const DraggableWidget: React.FC<DraggableWidgetProps> = ({
-    widget, theme, fontScale, onBringToFront, onClose, onTogglePin, onToggleMinimize, onMove, onResize, children,
-}) => {
-    const dragState = useRef<{ startX: number; startY: number; wx: number; wy: number } | null>(null);
-    const resizeState = useRef<{ startX: number; startY: number; w: number; h: number } | null>(null);
-    const fz = (n: number) => ({ fontSize: `${(n * fontScale).toFixed(2)}px` });
-
-    const handlePointerDown = (e: React.PointerEvent) => {
-        onBringToFront(widget.id);
-        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-        dragState.current = { startX: e.clientX, startY: e.clientY, wx: widget.x, wy: widget.y };
-    };
-    const handlePointerMove = (e: React.PointerEvent) => {
-        if (!dragState.current) return;
-        const dx = e.clientX - dragState.current.startX;
-        const dy = e.clientY - dragState.current.startY;
-        const { x, y } = clampToViewport(dragState.current.wx + dx, dragState.current.wy + dy);
-        onMove(widget.id, x, y);
-    };
-    const handlePointerUp = (e: React.PointerEvent) => {
-        dragState.current = null;
-        (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
-    };
-
-    const handleResizeDown = (e: React.PointerEvent) => {
-        e.stopPropagation();
-        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-        resizeState.current = { startX: e.clientX, startY: e.clientY, w: widget.width ?? 360, h: widget.height ?? 260 };
-    };
-    const handleResizeMove = (e: React.PointerEvent) => {
-        if (!resizeState.current || !onResize) return;
-        const dw = e.clientX - resizeState.current.startX;
-        const dh = e.clientY - resizeState.current.startY;
-        onResize(widget.id, Math.max(280, resizeState.current.w + dw), Math.max(170, resizeState.current.h + dh));
-    };
-    const handleResizeUp = (e: React.PointerEvent) => {
-        resizeState.current = null;
-        (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
-    };
-
-    if (!widget.open) return null;
-
+/** Two bars for the two answers a basis can give */
+function Histogram({ basis, chance: p }: { basis: BasisName; chance: number }) {
+    const { labels } = BASES[basis];
+    const H = 96;
     return (
-        <div
-            style={{
-                left: widget.x, top: widget.y, zIndex: widget.zIndex,
-                backgroundColor: theme.panelBg, borderColor: theme.borderColor, color: theme.textColor,
-                width: widget.width ? widget.width : undefined,
-            }}
-            className={`absolute ${!widget.width ? "w-[88vw] max-w-[22rem]" : ""} backdrop-blur-xl border rounded-2xl shadow-2xl overflow-hidden transition-[width,height] duration-150`}
-            onPointerDown={() => onBringToFront(widget.id)}
-        >
-            <div
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                style={{ borderColor: theme.borderColor, touchAction: "none" }}
-                className="px-3.5 py-2.5 border-b flex items-center justify-between cursor-grab active:cursor-grabbing select-none gap-2"
-            >
-                <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full animate-pulse shrink-0" style={{ backgroundColor: theme.accentColor }} />
-                    <h3 style={{ ...fz(12), letterSpacing: "0.06em" }} className="font-bold uppercase truncate">{widget.title}</h3>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                    <button
-                        onClick={(e) => { e.stopPropagation(); onTogglePin(widget.id); }}
-                        title={widget.pinned ? "Unpin" : "Pin"}
-                        style={{ color: widget.pinned ? theme.accentColor : theme.subtextColor }}
-                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10"
-                    >
-                        {widget.pinned ? <LuPin className="w-3.5 h-3.5" /> : <LuPinOff className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                        onClick={(e) => { e.stopPropagation(); onToggleMinimize(widget.id); }}
-                        title={widget.minimized ? "Expand" : "Minimize"}
-                        style={{ color: theme.subtextColor }}
-                        className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10"
-                    >
-                        {widget.minimized ? <LuMaximize2 className="w-3.5 h-3.5" /> : <LuMinus className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                        onClick={(e) => { e.stopPropagation(); onClose(widget.id); }}
-                        style={{ color: theme.subtextColor }}
-                        className="p-1 rounded hover:bg-red-500/20 hover:text-red-400"
-                    >
-                        <LuX className="w-3.5 h-3.5" />
-                    </button>
-                </div>
-            </div>
-            {!widget.minimized && (
-                <div
-                    className="p-3.5 overflow-y-auto relative"
-                    style={{ ...fz(12.5), maxHeight: widget.height ? widget.height - 46 : undefined, height: widget.height ? widget.height - 46 : undefined }}
-                >
-                    {children}
-                    {widget.resizable && onResize && (
-                        <div
-                            onPointerDown={handleResizeDown}
-                            onPointerMove={handleResizeMove}
-                            onPointerUp={handleResizeUp}
-                            title="Drag to resize"
-                            style={{ touchAction: "none", color: theme.subtextColor }}
-                            className="absolute bottom-1 right-1 w-5 h-5 flex items-end justify-end cursor-nwse-resize opacity-60 hover:opacity-100"
-                        >
-                            <LuMove className="w-3.5 h-3.5 rotate-45" />
-                        </div>
-                    )}
-                </div>
-            )}
-        </div>
-    );
-};
-
-/* ============================================================================
- * SMALL UI COMPONENTS
- * ==========================================================================*/
-
-const GateButton: React.FC<{ label: React.ReactNode; sub?: string; onClick: () => void; theme: ThemePalette; wide?: boolean; fontScale?: number }> = ({ label, sub, onClick, theme, wide, fontScale = 1 }) => (
-    <button
-        onClick={onClick}
-        style={{ borderColor: theme.borderColor, color: theme.accentColor }}
-        className={`${wide ? "col-span-full" : ""} py-2 font-mono font-bold border rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition-colors flex flex-col items-center leading-tight`}
-    >
-        <span style={{ fontSize: `${14 * fontScale}px` }}>{label}</span>
-        {sub && <span style={{ fontSize: `${9 * fontScale}px` }} className="font-normal opacity-70">{sub}</span>}
-    </button>
-);
-
-const SliderRow: React.FC<{ label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; theme: ThemePalette; fontScale?: number }> = ({ label, value, min, max, step = 1, unit = "", onChange, theme, fontScale = 1 }) => {
-    const decimals = step < 1 ? 2 : 0;
-    return (
-        <div>
-            <div className="flex justify-between items-center mb-1 gap-2" style={{ fontSize: `${11 * fontScale}px` }}>
-                <span style={{ color: theme.subtextColor }}>{label}</span>
-                <span className="flex items-center gap-1">
-                    <input
-                        type="number" min={min} max={max} step={step} value={Number(value.toFixed(decimals))}
-                        onChange={(e) => {
-                            const v = parseFloat(e.target.value);
-                            if (!Number.isNaN(v)) onChange(Math.min(max, Math.max(min, v)));
-                        }}
-                        className="w-16 px-1.5 py-0.5 bg-transparent border rounded text-right font-mono"
-                        style={{ borderColor: theme.borderColor, fontSize: `${12 * fontScale}px` }}
-                    />
-                    <span className="font-mono" style={{ color: theme.subtextColor }}>{unit}</span>
-                </span>
-            </div>
-            <input
-                type="range" min={min} max={max} step={step} value={value}
-                onChange={(e) => onChange(parseFloat(e.target.value))}
-                className="w-full h-1.5 rounded cursor-pointer"
-                style={{ accentColor: theme.accentColor }}
-            />
-        </div>
-    );
-};
-
-const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; theme: ThemePalette }> = ({ checked, onChange, theme }) => (
-    <button
-        onClick={() => onChange(!checked)}
-        style={{ backgroundColor: checked ? theme.accentColor : theme.borderColor }}
-        className="w-9 h-5 rounded-full relative transition-colors shrink-0"
-    >
-        <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform" style={{ transform: checked ? "translateX(16px)" : "translateX(0)" }} />
-    </button>
-);
-
-const NumberField: React.FC<{ label: string; value: number; onChange: (v: number) => void; theme: ThemePalette; step?: number; fontScale?: number }> = ({ label, value, onChange, theme, step = 0.1, fontScale = 1 }) => (
-    <div>
-        <label className="block mb-1" style={{ color: theme.subtextColor, fontSize: `${11 * fontScale}px` }}>{label}</label>
-        <input
-            type="number" step={step} value={value}
-            onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
-            className="w-full px-2 py-1 bg-transparent border rounded"
-            style={{ borderColor: theme.borderColor, fontSize: `${13 * fontScale}px` }}
-        />
-    </div>
-);
-
-const SAMPLES = 96;
-interface WaveMember { label: string; color: string; reValues: number[]; imValues: number[]; reCur: number; imCur: number; }
-const AmplitudeWaveChart: React.FC<{
-    title: string; members: WaveMember[]; mode: "both" | "re" | "im"; currentPhi: number; theme: ThemePalette; showAxisValues: boolean; fontScale: number;
-}> = ({ title, members, mode, currentPhi, theme, showAxisValues, fontScale }) => {
-    const W = 300, H = 120, PAD = 6;
-    const valueToY = (v: number) => PAD + ((1 - v) / 2) * (H - 2 * PAD);
-    const idxToX = (i: number) => (i / (SAMPLES - 1)) * W;
-    const gridLevels = [1, SQRT1_2, 0, -SQRT1_2, -1];
-    const currentIdx = Math.round((((currentPhi % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * (SAMPLES - 1));
-
-    return (
-        <div>
-            <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1.5">
-                <span style={{ color: theme.subtextColor, fontSize: `${11 * fontScale}px` }} className="font-bold">{title}</span>
-                <div className="flex items-center gap-3">
-                    {members.map((m) => (
-                        <span key={m.label} className="flex items-center gap-1 font-mono" style={{ color: theme.textColor, fontSize: `${10 * fontScale}px` }}>
-                            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: m.color }} />{m.label}
+        <div role="img" aria-label={`${basis} basis: ket ${labels[0]} ${(p * 100).toFixed(1)}%, ket ${labels[1]} ${((1 - p) * 100).toFixed(1)}%`}>
+            <div className="relative mt-6" style={{ height: H }}>
+                {[0, 0.5, 1].map((m) => <span key={m} className={`absolute inset-x-0 border-t ${m ? "border-line" : "border-wire"}`} style={{ bottom: m * H }} />)}
+                <div className="absolute inset-0 flex justify-evenly">
+                    {[p, 1 - p].map((x, i) => (
+                        <span key={i} className="relative h-full w-7">
+                            <span className={`absolute inset-x-0 bottom-0 h-full origin-bottom rounded-t ${i ? "bg-excited" : "bg-action"}`} style={{ transform: `scaleY(${x})` }} />
+                            <span className="absolute left-1/2 -translate-x-1/2 text-sm font-medium tabular-nums" style={{ bottom: x * H + 2 }}>{Math.round(x * 100)}%</span>
                         </span>
                     ))}
                 </div>
             </div>
-            <div className="relative rounded-lg overflow-hidden border" style={{ borderColor: theme.borderColor, backgroundColor: theme.bg }}>
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-28 block">
-                    {gridLevels.map((lv) => (
-                        <line key={lv} x1={0} x2={W} y1={valueToY(lv)} y2={valueToY(lv)} stroke={theme.borderColor} strokeWidth={lv === 0 ? 1.2 : 0.75} />
-                    ))}
-                    {showAxisValues && gridLevels.map((lv) => (
-                        <text key={lv} x={4} y={valueToY(lv) - 2} fontSize={9 * fontScale} fontFamily="serif" fill={theme.subtextColor}>
-                            {lv === 1 ? "1" : lv === -1 ? "-1" : lv === 0 ? "0" : lv > 0 ? "1/√2" : "-1/√2"}
-                        </text>
-                    ))}
-                    {members.flatMap((m) => {
-                        const lines: React.ReactNode[] = [];
-                        if (mode !== "im") {
-                            lines.push(
-                                <polyline key={m.label + "-re"} fill="none" stroke={m.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
-                                    points={m.reValues.map((v, i) => `${idxToX(i)},${valueToY(v)}`).join(" ")} />
-                            );
-                        }
-                        if (mode !== "re") {
-                            lines.push(
-                                <polyline key={m.label + "-im"} fill="none" stroke={m.color} strokeWidth={2} strokeDasharray="4 3" strokeLinejoin="round" strokeLinecap="round"
-                                    points={m.imValues.map((v, i) => `${idxToX(i)},${valueToY(v)}`).join(" ")} />
-                            );
-                        }
-                        return lines;
-                    })}
-                    {members.flatMap((m) => {
-                        const dots: React.ReactNode[] = [];
-                        if (mode !== "im") dots.push(<circle key={m.label + "-redot"} cx={idxToX(currentIdx)} cy={valueToY(m.reCur)} r={3.2} fill={m.color} stroke={theme.bg} strokeWidth={1.3} />);
-                        if (mode !== "re") dots.push(<circle key={m.label + "-imdot"} cx={idxToX(currentIdx)} cy={valueToY(m.imCur)} r={3.2} fill={m.color} stroke={theme.bg} strokeWidth={1.3} opacity={0.75} />);
-                        return dots;
-                    })}
-                </svg>
-            </div>
-        </div>
-    );
-};
-
-/* ============================================================================
- * 3D BLOCH VECTOR & TRAJECTORY
- * ==========================================================================*/
-
-const BlochVectorArrow: React.FC<{ position: THREE.Vector3; color: string }> = ({ position, color }) => {
-    const dir = useMemo(() => position.clone().normalize(), [position]);
-    const quat = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir), [dir]);
-    const headLen = 0.16;
-    const shaftLen = Math.max(position.length() - headLen, 0.02);
-
-    return (
-        <group quaternion={quat}>
-            <mesh position={[0, shaftLen / 2, 0]}>
-                <cylinderGeometry args={[0.02, 0.02, shaftLen, 16]} />
-                <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.55} />
-            </mesh>
-            <mesh position={[0, shaftLen + headLen / 2, 0]}>
-                <coneGeometry args={[0.075, headLen, 20]} />
-                <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.9} />
-            </mesh>
-            <mesh position={[0, shaftLen + headLen, 0]}>
-                <sphereGeometry args={[0.1, 16, 16]} />
-                <meshBasicMaterial color={color} transparent opacity={0.3} blending={THREE.AdditiveBlending} />
-            </mesh>
-        </group>
-    );
-};
-
-interface TrajectoryProps { history: THREE.Vector3[]; color: string; size: number; }
-const Trajectory: React.FC<TrajectoryProps> = ({ history, color, size }) => {
-    const tubeGeom = useMemo(() => {
-        if (history.length < 2) return null;
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i < history.length - 1; i++) {
-            const arc = generateArcPoints(history[i], history[i + 1], 20);
-            if (i > 0) arc.shift();
-            pts.push(...arc);
-        }
-        if (pts.length < 2) return null;
-        const curve = new THREE.CatmullRomCurve3(pts);
-        return new THREE.TubeGeometry(curve, pts.length * 3, size, 8, false);
-    }, [history, size]);
-
-    return (
-        <group>
-            {tubeGeom && (
-                <mesh geometry={tubeGeom}>
-                    <meshBasicMaterial color={color} transparent opacity={0.85} depthTest={false} />
-                </mesh>
-            )}
-            {history.map((p, i) => (
-                <mesh key={i} position={p}>
-                    <sphereGeometry args={[size * 1.5, 12, 12]} />
-                    <meshBasicMaterial color={color} depthTest={false} />
-                </mesh>
-            ))}
-        </group>
-    );
-};
-
-/* ============================================================================
- * MAIN BLOCH SPHERE SIMULATOR APP
- * ==========================================================================*/
-
-type BasisKey = "z0" | "z1" | "xPlus" | "xMinus" | "yPlus" | "yMinus";
-const BASIS_META: { key: BasisKey; label: string; color: string; basis: "Z" | "X" | "Y" }[] = [
-    { key: "z0", label: "|0⟩", color: "#6366F1", basis: "Z" },
-    { key: "z1", label: "|1⟩", color: "#EC4899", basis: "Z" },
-    { key: "xPlus", label: "|+⟩", color: "#3B82F6", basis: "X" },
-    { key: "xMinus", label: "|-⟩", color: "#F97316", basis: "X" },
-    { key: "yPlus", label: "|+i⟩", color: "#10B981", basis: "Y" },
-    { key: "yMinus", label: "|-i⟩", color: "#84CC16", basis: "Y" },
-];
-
-const sweepPhiCurve = (state: QuantumState, key: BasisKey, part: "re" | "im"): number[] => {
-    const { theta } = stateToBloch(state);
-    const values: number[] = [];
-    for (let i = 0; i < SAMPLES; i++) {
-        const phiSample = (i / (SAMPLES - 1)) * 2 * Math.PI;
-        const sampleState = normalizeState({
-            alpha: c(Math.cos(theta / 2)),
-            beta: cScale(cExpI(phiSample), Math.sin(theta / 2)),
-        });
-        const amp = basisAnalysis(sampleState)[key].amp;
-        values.push(part === "re" ? amp.re : amp.im);
-    }
-    return values;
-};
-
-export default function BlochSphereSimulator() {
-    const navigate = useNavigate();
-    const [themeMode, setThemeMode] = useState<ThemeMode>("ibm");
-    const theme = THEMES[themeMode];
-
-    const [fontScale, setFontScale] = useState(1);
-    const fz = (n: number): React.CSSProperties => ({ fontSize: `${(n * fontScale).toFixed(2)}px` });
-
-    // Canonical Quantum State stored exclusively as Complex Amplitudes (alpha, beta)
-    const [qState, setQState] = useState<QuantumState>({ alpha: c(1, 0), beta: c(0, 0) });
-
-    const [initialState, setInitialState] = useState<InitialStateKey>("0");
-    const [vectorColor, setVectorColor] = useState(theme.vectorDefault);
-    const [trailColor, setTrailColor] = useState(theme.trailDefault);
-    const [showTrail, setShowTrail] = useState(true);
-    const [trailSize, setTrailSize] = useState(0.016);
-    const [historyLength, setHistoryLength] = useState(12);
-
-    const [amplitudePart, setAmplitudePart] = useState<"both" | "re" | "im">("both");
-    const [showAxisValues, setShowAxisValues] = useState(true);
-
-    useEffect(() => { setVectorColor(theme.vectorDefault); setTrailColor(theme.trailDefault); }, [themeMode]);
-
-    const [rxDeg, setRxDeg] = useState(90);
-    const [ryDeg, setRyDeg] = useState(90);
-    const [rzDeg, setRzDeg] = useState(90);
-    const [axis, setAxis] = useState({ nx: 1, ny: 0, nz: 0 });
-    const [axisDeg, setAxisDeg] = useState(90);
-    const [u3, setU3] = useState({ thetaDeg: 90, phiDeg: 0, lambdaDeg: 180 });
-
-    // History tracking Hilbert space state vector and derived 3D position
-    const [history, setHistory] = useState<{ pos: THREE.Vector3; state: QuantumState }[]>(() => {
-        const init = INITIAL_STATE_MAP["0"].state;
-        const { theta, phi } = stateToBloch(init);
-        return [{ pos: sphericalToCartesian(theta, phi), state: init }];
-    });
-
-    const recordState = useCallback((newState: QuantumState) => {
-        const normalized = normalizeState(newState);
-        const { theta, phi } = stateToBloch(normalized);
-        const pos = sphericalToCartesian(theta, phi);
-
-        setHistory((prev) => {
-            const next = [...prev, { pos, state: normalized }];
-            return next.length > historyLength + 1 ? next.slice(next.length - (historyLength + 1)) : next;
-        });
-        setQState(normalized);
-    }, [historyLength]);
-
-    const runGate = useCallback((M: Mat2) => {
-        setQState((prevState) => {
-            const nextState = matVecState(M, prevState);
-            const normalized = normalizeState(nextState);
-            const { theta, phi } = stateToBloch(normalized);
-            const pos = sphericalToCartesian(theta, phi);
-
-            setHistory((prev) => {
-                const next = [...prev, { pos, state: normalized }];
-                return next.length > historyLength + 1 ? next.slice(next.length - (historyLength + 1)) : next;
-            });
-            return normalized;
-        });
-    }, [historyLength]);
-
-    const handleInit = () => {
-        const init = INITIAL_STATE_MAP[initialState].state;
-        const { theta, phi } = stateToBloch(init);
-        setQState(init);
-        setHistory([{ pos: sphericalToCartesian(theta, phi), state: init }]);
-    };
-    const selectInitialState = (key: InitialStateKey) => {
-        setInitialState(key);
-        const init = INITIAL_STATE_MAP[key].state;
-        const { theta, phi } = stateToBloch(init);
-        setQState(init);
-        setHistory([{ pos: sphericalToCartesian(theta, phi), state: init }]);
-    };
-    const handleUndo = () => {
-        if (history.length <= 1) return;
-        const next = history.slice(0, -1);
-        const last = next[next.length - 1];
-        setQState(last.state);
-        setHistory(next);
-    };
-    const handleExport = (format: "png" | "jpeg") => {
-        const canvas = document.querySelector("canvas");
-        if (!canvas) return;
-        const link = document.createElement("a");
-        link.download = `bloch-sphere-state.${format}`;
-        link.href = canvas.toDataURL(`image/${format}`, 1.0);
-        link.click();
-    };
-
-    const [topZ, setTopZ] = useState(30);
-    const [widgets, setWidgets] = useState<Record<string, WidgetState>>(() => {
-        const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-        const rightX = Math.max(380, vw - 380);
-        return {
-            state: { id: "state", title: "State Vector |Ψ⟩", x: 20, y: 84, zIndex: 10, open: true, pinned: true, minimized: false },
-            probs: { id: "probs", title: "Probability Distributions", x: 20, y: 246, zIndex: 11, open: true, pinned: true, minimized: false, resizable: true, width: 360, height: 270 },
-            gates: { id: "gates", title: "Unitary Operations", x: rightX, y: 84, zIndex: 12, open: true, pinned: true, minimized: false },
-            amplitudes: { id: "amplitudes", title: "Wave Function Analysis", x: rightX, y: 84, zIndex: 13, open: false, pinned: false, minimized: false, width: 360 },
-            advanced: { id: "advanced", title: "Custom Rotations U(θ,φ,λ)", x: rightX, y: 420, zIndex: 14, open: false, pinned: false, minimized: false },
-            settings: { id: "settings", title: "Simulator Settings", x: rightX, y: 420, zIndex: 15, open: false, pinned: false, minimized: false },
-        };
-    });
-
-    const bringToFront = (id: string) => { const z = topZ + 1; setTopZ(z); setWidgets((p) => ({ ...p, [id]: { ...p[id], zIndex: z } })); };
-    const closeWidget = (id: string) => setWidgets((p) => ({ ...p, [id]: { ...p[id], open: false } }));
-    const openWidget = (id: string) => { setWidgets((p) => ({ ...p, [id]: { ...p[id], open: true } })); bringToFront(id); };
-    const togglePin = (id: string) => setWidgets((p) => ({ ...p, [id]: { ...p[id], pinned: !p[id].pinned } }));
-    const toggleMinimize = (id: string) => setWidgets((p) => ({ ...p, [id]: { ...p[id], minimized: !p[id].minimized } }));
-    const moveWidget = (id: string, x: number, y: number) => setWidgets((p) => ({ ...p, [id]: { ...p[id], x, y } }));
-    const resizeWidget = (id: string, width: number, height: number) => setWidgets((p) => ({ ...p, [id]: { ...p[id], width, height } }));
-
-    const [focusMode, setFocusMode] = useState(false);
-    const preFocusOpen = useRef<Record<string, boolean> | null>(null);
-    const toggleFocusMode = () => {
-        if (!focusMode) {
-            preFocusOpen.current = Object.fromEntries(Object.entries(widgets).map(([id, w]) => [id, w.open]));
-            setWidgets((p) => Object.fromEntries(Object.entries(p).map(([id, w]) => [id, { ...w, open: false }])) as Record<string, WidgetState>);
-            setFocusMode(true);
-        } else {
-            const restore = preFocusOpen.current;
-            if (restore) setWidgets((p) => Object.fromEntries(Object.entries(p).map(([id, w]) => [id, { ...w, open: restore[id] ?? w.open }])) as Record<string, WidgetState>);
-            setFocusMode(false);
-        }
-    };
-    const DiracKet: React.FC<{ label: React.ReactNode }> = ({ label }) => (
-        <span className="font-serif italic">
-            |{label}⟩
-        </span>
-    );
-
-    const [viewMenuOpen, setViewMenuOpen] = useState(false);
-    const viewMenuRef = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!viewMenuOpen) return;
-        const onPointerDown = (e: PointerEvent) => {
-            if (viewMenuRef.current && !viewMenuRef.current.contains(e.target as Node)) {
-                setViewMenuOpen(false);
-            }
-        };
-        document.addEventListener("pointerdown", onPointerDown);
-        return () => document.removeEventListener("pointerdown", onPointerDown);
-    }, [viewMenuOpen]);
-
-    // DERIVED QUANTITIES MEMOIZATION
-    const analysis = useMemo(() => basisAnalysis(qState), [qState]);
-    const { theta, phi } = useMemo(() => stateToBloch(qState), [qState]);
-    const currentPos = useMemo(() => sphericalToCartesian(theta, phi), [theta, phi]);
-    const trailHistoryPositions = useMemo(() => history.map((h) => h.pos), [history]);
-
-    const themeButtonColor = currentThemeTextColor(themeMode);
-    const probsWidget = widgets.probs;
-    const barsAreaHeight = probsWidget.height ? Math.max(90, probsWidget.height - 150) : 112;
-
-    return (
-        <div style={{ backgroundColor: theme.bg, color: theme.textColor, ...fz(14) }} className="w-full h-screen font-sans relative overflow-hidden select-none transition-colors duration-300">
-            {/* HEADER */}
-            <header style={{ backgroundColor: theme.headerBg, borderColor: theme.borderColor }} className="absolute top-0 left-0 right-0 h-16 backdrop-blur-md border-b px-3 sm:px-6 flex items-center justify-between z-50 transition-colors duration-300">
-                <div onClick={() => navigate(-1)} className="flex cursor-pointer items-center gap-2 sm:gap-3 min-w-0">
-                    <div className="p-2 rounded-xl border shrink-0 group " style={{ borderColor: theme.borderColor, color: theme.accentColor }}>
-                        <LuAtom className="w-5 h-5 transition-transform duration-700 ease-in-out group-hover:rotate-[180deg]" />
-                    </div>
-                    <div className="min-w-0 hidden min-[420px]:block">
-                        <h1 style={{ color: theme.accentColor, ...fz(15) }} className="font-extrabold tracking-tight truncate">Bloch Sphere Simulator</h1>
-                        <p style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-mono truncate">Interactive Single-Qubit Mechanics</p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                    <button onClick={toggleFocusMode} title="Focus view" style={{ borderColor: theme.borderColor, color: focusMode ? themeButtonColor : theme.accentColor, backgroundColor: focusMode ? theme.accentColor : "transparent", ...fz(12) }} className="px-2.5 py-1.5 font-semibold rounded-lg border flex items-center gap-1.5 transition-colors">
-                        <LuFocus className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">{focusMode ? "Exit Focus" : "Focus"}</span>
-                    </button>
-
-                    <button onClick={handleInit} style={{ borderColor: theme.borderColor, color: theme.accentColor, ...fz(12) }} className="px-2.5 py-1.5 font-semibold rounded-lg border flex items-center gap-1.5 hover:bg-black/10 dark:hover:bg-white/10">
-                        <LuRotateCcw className="w-3.5 h-3.5" /><span className="hidden sm:inline">RESET</span>
-                    </button>
-                    <button onClick={handleUndo} style={{ borderColor: theme.borderColor, color: theme.textColor, ...fz(12) }} className="px-2.5 py-1.5 font-semibold rounded-lg border flex items-center gap-1.5 hover:bg-black/10 dark:hover:bg-white/10">
-                        <LuUndo2 className="w-3.5 h-3.5" /><span className="hidden sm:inline">UNDO</span>
-                    </button>
-                    <button onClick={() => handleExport("png")} style={{ backgroundColor: theme.accentColor, color: themeButtonColor, ...fz(12) }} className="px-2.5 py-1.5 font-semibold rounded-lg flex items-center gap-1.5 hover:opacity-90">
-                        <LuDownload className="w-3.5 h-3.5" /><span className="hidden sm:inline">EXPORT</span>
-                    </button>
-
-                    <div className="relative" ref={viewMenuRef}>
-                        <button onClick={() => setViewMenuOpen((v) => !v)} style={{ backgroundColor: theme.panelBg, borderColor: theme.borderColor, color: theme.textColor, ...fz(12) }} className="px-2.5 py-1.5 font-semibold rounded-lg border flex items-center gap-1.5">
-                            <LuEye className="w-3.5 h-3.5" /><LuChevronDown className="w-3 h-3" />
-                        </button>
-                        {viewMenuOpen && (
-                            <div
-                                style={{ backgroundColor: theme.panelBg, borderColor: theme.borderColor, zIndex: 100000 }}
-                                className="absolute right-0 mt-2 w-64 rounded-xl border shadow-2xl p-2 backdrop-blur-xl"
-                            >
-                                <div style={{ color: theme.subtextColor, ...fz(10.5) }} className="px-2 py-1 font-bold uppercase border-b mb-1">Panels &amp; Windows</div>
-                                {Object.values(widgets).map((w) => (
-                                    <div key={w.id} className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10">
-                                        <button onClick={() => (w.open ? closeWidget(w.id) : openWidget(w.id))} style={{ color: w.open ? theme.accentColor : theme.subtextColor, ...fz(12) }} className="flex-1 text-left truncate">
-                                            {w.title}
-                                        </button>
-                                        <button onClick={() => togglePin(w.id)} style={{ color: w.pinned ? theme.accentColor : theme.subtextColor }} className="p-1">
-                                            {w.pinned ? <LuPin className="w-3 h-3" /> : <LuPinOff className="w-3 h-3" />}
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    <button onClick={() => { const modes: ThemeMode[] = ["ibm", "light", "cyberpunk"]; setThemeMode(modes[(modes.indexOf(themeMode) + 1) % modes.length]); }} style={{ backgroundColor: theme.panelBg, borderColor: theme.borderColor, color: theme.accentColor }} className="p-2 rounded-lg border" title="Toggle Theme">
-                        {themeMode === "light" ? <LuSun className="w-4 h-4" /> : <LuMoon className="w-4 h-4" />}
-                    </button>
-                </div>
-            </header>
-
-            {/* 3D SCENE */}
-            <div style={{ background: theme.canvasBg }} className="absolute inset-0 pt-16 z-0 flex items-center justify-center transition-colors duration-300">
-                <Canvas gl={{ preserveDrawingBuffer: true }} camera={{ position: [2.8, 2.0, 3.2], fov: 45 }}>
-                    <ambientLight intensity={themeMode === "light" ? 1.2 : 0.8} />
-                    <directionalLight position={[10, 10, 5]} intensity={1.2} />
-                    <OrbitControls enablePan={false} minDistance={2} maxDistance={6} />
-
-                    <group>
-                        <mesh>
-                            <sphereGeometry args={[1, 32, 24]} />
-                            <meshBasicMaterial color={theme.accentColor} wireframe transparent opacity={0.08} depthTest={false} />
-                        </mesh>
-
-                        <Line points={Array.from({ length: 65 }).map((_, i) => [Math.cos((i * Math.PI * 2) / 64), 0, Math.sin((i * Math.PI * 2) / 64)] as [number, number, number])} color={theme.accentColor} lineWidth={1} />
-                        <Line points={[[-1.4, 0, 0], [1.4, 0, 0]]} color="#EF4444" lineWidth={1.5} />
-                        <Line points={[[0, -1.4, 0], [0, 1.4, 0]]} color={theme.poleAxisColor} lineWidth={1.5} />
-                        <Line points={[[0, 0, -1.4], [0, 0, 1.4]]} color="#10B981" lineWidth={1.5} />
-
-                        {/* LaTeX Formatted Axis Poles */}
-                        <Html position={[0, 1.48, 0]} center className="font-serif font-bold pointer-events-none select-none" style={{ color: theme.textColor, ...fz(16) }}>|0⟩</Html>
-                        <Html position={[0, -1.48, 0]} center className="font-serif font-bold pointer-events-none select-none" style={{ color: theme.textColor, ...fz(16) }}>|1⟩</Html>
-                        <Html position={[1.48, 0, 0]} center className="text-red-400 font-serif font-bold pointer-events-none select-none" style={fz(15)}>X</Html>
-                        <Html position={[0, 0, 1.48]} center className="font-serif font-bold pointer-events-none select-none" style={{ color: "#10B981", ...fz(15) }}>Y</Html>
-
-                        {showTrail && <Trajectory history={trailHistoryPositions} color={trailColor} size={trailSize} />}
-                        <BlochVectorArrow position={currentPos} color={vectorColor} />
-                    </group>
-                </Canvas>
-            </div>
-
-            {/* PANEL: STATE VECTOR */}
-            <DraggableWidget widget={widgets.state} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget}>
-                <div className="space-y-2.5 font-serif">
-                    {/* Dirac Mathematical Representation Directly from Canonical Amplitudes */}
-                    <div style={{ color: theme.accentColor, ...fz(15) }} className="font-semibold">
-                        <DiracKet label="ψ" /> = <span className="font-sans font-normal">({fmtComplexLatex(qState.alpha)})</span><DiracKet label="0" /> + <span className="font-sans font-normal">({fmtComplexLatex(qState.beta)})</span><DiracKet label="1" />
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-x-3 gap-y-1 font-sans" style={{ color: theme.subtextColor, ...fz(11) }}>
-                        <div className="flex items-center gap-1">
-                            <span className="font-serif">θ</span> = <span>{rad2deg(theta).toFixed(1)}°</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                            <span className="font-serif">φ</span> = <span>{rad2deg(phi).toFixed(1)}°</span>
-                        </div>
-                        <div className="flex items-center col-span-2">
-                            <span className="font-serif">r</span> = (<span className="font-mono">{currentPos.x.toFixed(2)}</span>, <span className="font-mono">{currentPos.z.toFixed(2)}</span>, <span className="font-mono">{currentPos.y.toFixed(2)}</span>)
-                        </div>
-                    </div>
-                </div>
-            </DraggableWidget>
-
-            {/* PANEL: PROBABILITY DISTRIBUTIONS */}
-            <DraggableWidget widget={widgets.probs} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget} onResize={resizeWidget}>
-                <div className="space-y-2 h-full flex flex-col">
-                    <div style={{ height: barsAreaHeight, borderColor: theme.borderColor }} className="flex items-end justify-between gap-1 pt-4 pb-2 border-b px-1">
-                        {BASIS_META.map(({ key, label, color }) => (
-                            <div key={key} className="flex-1 h-full flex flex-col items-center justify-end gap-1">
-                                <span style={{ color, ...fz(10) }} className="font-mono font-semibold">{(analysis[key].p * 100).toFixed(1)}%</span>
-                                <div className="w-full flex-1 flex items-end">
-                                    <div style={{ height: `${analysis[key].p * 100}%`, backgroundColor: color }} className="w-full rounded-t-sm transition-all duration-150" />
-                                </div>
-                                <span className="font-serif font-semibold" style={{ color: theme.textColor, ...fz(11) }}>{label}</span>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="flex justify-between font-serif px-1" style={{ color: theme.subtextColor, ...fz(11) }}>
-                        <span>Z-basis {"{|0⟩, |1⟩}"}</span>
-                        <span>X-basis {"{|+⟩, |-⟩}"}</span>
-                        <span>Y-basis {"{|+i⟩, |-i⟩}"}</span>
-                    </div>
-                </div>
-            </DraggableWidget>
-
-            {/* PANEL: GATE OPERATIONS */}
-            <DraggableWidget widget={widgets.gates} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget}>
-                <div className="space-y-4">
-                    <div>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block mb-1.5">Pauli &amp; Hadamard</span>
-                        <div className="grid grid-cols-4 gap-2">
-                            <GateButton label="X" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.X)} />
-                            <GateButton label="Y" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.Y)} />
-                            <GateButton label="Z" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.Z)} />
-                            <GateButton label="H" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.H)} />
-                        </div>
-                    </div>
-
-                    <div>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block mb-1.5">Phase Gates</span>
-                        <div className="grid grid-cols-4 gap-2">
-                            <GateButton label="S" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.S)} />
-                            <GateButton label={<>S<sup>†</sup></>} theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.Sdag)} />
-                            <GateButton label="T" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.T)} />
-                            <GateButton label={<>T<sup>†</sup></>} theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.Tdag)} />
-                        </div>
-                    </div>
-
-                    <div>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block mb-1.5">Sqrt Gate</span>
-                        <GateButton label={<>√X</>} sub="√X · √X = X" theme={theme} fontScale={fontScale} onClick={() => runGate(GATE.SX)} wide />
-                    </div>
-                    <div className="pt-3 border-t space-y-3" style={{ borderColor: theme.borderColor }}>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block">Rotation Gates R(θ)</span>
-                        <div className="flex items-end gap-2">
-                            <div className="flex-1"><SliderRow label="R_x(θ)" value={rxDeg} min={-360} max={360} step={1} unit="°" onChange={setRxDeg} theme={theme} fontScale={fontScale} /></div>
-                            <button onClick={() => runGate(Rx(deg2rad(rxDeg)))} style={{ borderColor: theme.borderColor, color: "#EF4444", ...fz(10) }} className="px-3 py-1.5 font-bold border rounded-lg hover:bg-black/10 dark:hover:bg-white/10">APPLY</button>
-                        </div>
-                        <div className="flex items-end gap-2">
-                            <div className="flex-1"><SliderRow label="R_y(θ)" value={ryDeg} min={-360} max={360} step={1} unit="°" onChange={setRyDeg} theme={theme} fontScale={fontScale} /></div>
-                            <button onClick={() => runGate(Ry(deg2rad(ryDeg)))} style={{ borderColor: theme.borderColor, color: "#10B981", ...fz(10) }} className="px-3 py-1.5 font-bold border rounded-lg hover:bg-black/10 dark:hover:bg-white/10">APPLY</button>
-                        </div>
-                        <div className="flex items-end gap-2">
-                            <div className="flex-1"><SliderRow label="R_z(θ)" value={rzDeg} min={-360} max={360} step={1} unit="°" onChange={setRzDeg} theme={theme} fontScale={fontScale} /></div>
-                            <button onClick={() => runGate(Rz(deg2rad(rzDeg)))} style={{ borderColor: theme.borderColor, color: theme.poleAxisColor, ...fz(10) }} className="px-3 py-1.5 font-bold border rounded-lg hover:bg-black/10 dark:hover:bg-white/10">APPLY</button>
-                        </div>
-                    </div>
-
-                    <button
-                        onClick={() => openWidget("advanced")}
-                        style={{ backgroundColor: theme.accentColor, color: themeButtonColor, ...fz(12) }}
-                        className="w-full py-1.5 font-semibold rounded flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
-                    >
-                        <LuSlidersHorizontal className="w-3.5 h-3.5" /> U3 Gate &amp; Axis Rotations
-                    </button>
-                </div>
-            </DraggableWidget>
-
-            {/* PANEL: WAVE FUNCTION ANALYSIS */}
-            <DraggableWidget widget={widgets.amplitudes} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget}>
-                <div className="space-y-4">
-                    <p style={{ color: theme.subtextColor, ...fz(10.5) }}>
-                        Continuous phase decomposition of wave amplitudes across φ ∈ [0, 2π). Solid curves represent Re[ψ], dashed curves represent Im[ψ].
-                    </p>
-
-                    <div className="flex rounded-lg overflow-hidden border w-fit" style={{ borderColor: theme.borderColor }}>
-                        {(["both", "re", "im"] as const).map((p) => (
-                            <button
-                                key={p}
-                                onClick={() => setAmplitudePart(p)}
-                                style={{ backgroundColor: amplitudePart === p ? theme.accentColor : "transparent", color: amplitudePart === p ? themeButtonColor : theme.subtextColor, ...fz(10.5) }}
-                                className="px-3 py-1 font-bold uppercase"
-                            >
-                                {p === "both" ? "Re + Im" : p === "re" ? "Re[ψ]" : "Im[ψ]"}
-                            </button>
-                        ))}
-                    </div>
-
-                    {(["Z", "X", "Y"] as const).map((basisLetter) => {
-                        const members = BASIS_META.filter((b) => b.basis === basisLetter);
-                        return (
-                            <AmplitudeWaveChart
-                                key={basisLetter}
-                                title={`${basisLetter}-basis Amplitudes`}
-                                theme={theme}
-                                currentPhi={phi}
-                                showAxisValues={showAxisValues}
-                                mode={amplitudePart}
-                                fontScale={fontScale}
-                                members={members.map((m) => ({
-                                    label: m.label,
-                                    color: m.color,
-                                    reValues: sweepPhiCurve(qState, m.key, "re"),
-                                    imValues: sweepPhiCurve(qState, m.key, "im"),
-                                    reCur: analysis[m.key].amp.re,
-                                    imCur: analysis[m.key].amp.im,
-                                }))}
-                            />
-                        );
-                    })}
-
-                    <div className="flex items-center justify-between pt-1">
-                        <span style={fz(12)}>Display plot axis values</span>
-                        <Switch checked={showAxisValues} onChange={setShowAxisValues} theme={theme} />
-                    </div>
-                </div>
-            </DraggableWidget>
-
-            {/* PANEL: ADVANCED ROTATIONS */}
-            <DraggableWidget widget={widgets.advanced} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget}>
-                <div className="space-y-4">
-                    <div>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase mb-2 flex items-center gap-1.5"><LuWaves className="w-3 h-3" /> Axis Rotation R_n(θ)</span>
-                        <div className="grid grid-cols-3 gap-2 mb-2 mt-2">
-                            <NumberField label="n_x" value={axis.nx} onChange={(v) => setAxis((a) => ({ ...a, nx: v }))} theme={theme} fontScale={fontScale} />
-                            <NumberField label="n_y" value={axis.ny} onChange={(v) => setAxis((a) => ({ ...a, ny: v }))} theme={theme} fontScale={fontScale} />
-                            <NumberField label="n_z" value={axis.nz} onChange={(v) => setAxis((a) => ({ ...a, nz: v }))} theme={theme} fontScale={fontScale} />
-                        </div>
-                        <SliderRow label="Angle θ" value={axisDeg} min={-360} max={360} step={1} unit="°" onChange={setAxisDeg} theme={theme} fontScale={fontScale} />
-                        <button onClick={() => runGate(Rn(axis.nx, axis.ny, axis.nz, deg2rad(axisDeg)))} style={{ backgroundColor: theme.accentColor, color: themeButtonColor, ...fz(12) }} className="w-full mt-2 py-1.5 font-semibold rounded hover:opacity-90">Apply R_n(θ)</button>
-                    </div>
-
-                    <div className="pt-3 border-t space-y-2" style={{ borderColor: theme.borderColor }}>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block">U3(θ, φ, λ) Unitary</span>
-                        <SliderRow label="θ" value={u3.thetaDeg} min={0} max={360} step={1} unit="°" onChange={(v) => setU3((s) => ({ ...s, thetaDeg: v }))} theme={theme} fontScale={fontScale} />
-                        <SliderRow label="φ" value={u3.phiDeg} min={0} max={360} step={1} unit="°" onChange={(v) => setU3((s) => ({ ...s, phiDeg: v }))} theme={theme} fontScale={fontScale} />
-                        <SliderRow label="λ" value={u3.lambdaDeg} min={0} max={360} step={1} unit="°" onChange={(v) => setU3((s) => ({ ...s, lambdaDeg: v }))} theme={theme} fontScale={fontScale} />
-                        <button onClick={() => runGate(U3(deg2rad(u3.thetaDeg), deg2rad(u3.phiDeg), deg2rad(u3.lambdaDeg)))} style={{ backgroundColor: theme.accentColor, color: themeButtonColor, ...fz(12) }} className="w-full py-1.5 font-semibold rounded hover:opacity-90">Apply U3</button>
-                    </div>
-                </div>
-            </DraggableWidget>
-
-            {/* PANEL: SETTINGS */}
-            <DraggableWidget widget={widgets.settings} theme={theme} fontScale={fontScale} onBringToFront={bringToFront} onClose={closeWidget} onTogglePin={togglePin} onToggleMinimize={toggleMinimize} onMove={moveWidget}>
-                <div className="space-y-4">
-                    <div className="space-y-2">
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block">Initial Ground State</span>
-                        <div className="grid grid-cols-3 gap-2">
-                            {(Object.keys(INITIAL_STATE_MAP) as InitialStateKey[]).map((key) => (
-                                <button
-                                    key={key}
-                                    onClick={() => selectInitialState(key)}
-                                    style={{
-                                        borderColor: initialState === key ? theme.accentColor : theme.borderColor,
-                                        backgroundColor: initialState === key ? theme.accentColor : "transparent",
-                                        color: initialState === key ? themeButtonColor : theme.textColor,
-                                        ...fz(14),
-                                    }}
-                                    className="py-1.5 font-serif font-bold border rounded-lg transition-colors"
-                                >
-                                    {INITIAL_STATE_MAP[key].label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="pt-3 border-t space-y-3" style={{ borderColor: theme.borderColor }}>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block">Trajectory &amp; Vector Styling</span>
-                        <label className="flex items-center justify-between" style={fz(12.5)}>
-                            <span>Enable trajectory trace</span>
-                            <input type="checkbox" checked={showTrail} onChange={(e) => setShowTrail(e.target.checked)} style={{ accentColor: theme.accentColor }} />
-                        </label>
-                        <SliderRow label="Trace length" value={historyLength} min={1} max={40} step={1} onChange={(v) => setHistoryLength(Math.round(v))} theme={theme} fontScale={fontScale} />
-                        <SliderRow label="Trajectory thickness" value={trailSize} min={0.005} max={0.05} step={0.002} onChange={setTrailSize} theme={theme} fontScale={fontScale} />
-                        <div className="flex items-center justify-between pt-1">
-                            <span style={fz(12.5)}>State vector color</span>
-                            <input type="color" value={vectorColor} onChange={(e) => setVectorColor(e.target.value)} className="w-8 h-6 bg-transparent border-none cursor-pointer" />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span style={fz(12.5)}>Trajectory color</span>
-                            <input type="color" value={trailColor} onChange={(e) => setTrailColor(e.target.value)} className="w-8 h-6 bg-transparent border-none cursor-pointer" />
-                        </div>
-                    </div>
-
-                    <div className="pt-3 border-t space-y-2" style={{ borderColor: theme.borderColor }}>
-                        <span style={{ color: theme.subtextColor, ...fz(10.5) }} className="font-bold uppercase block">Typography Scale</span>
-                        <SliderRow label="UI Text Scale" value={fontScale} min={0.85} max={1.5} step={0.05} unit="×" onChange={setFontScale} theme={theme} fontScale={fontScale} />
-                    </div>
-                </div>
-            </DraggableWidget>
-
-            {/* FOCUS MODE RESTORE FLOATING BUTTON */}
-            {focusMode && (
-                <button
-                    onClick={toggleFocusMode}
-                    style={{ backgroundColor: theme.accentColor, color: themeButtonColor, ...fz(12) }}
-                    className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full font-semibold shadow-2xl flex items-center gap-2 hover:opacity-90 transition-opacity"
-                >
-                    <LuMaximize2 className="w-3.5 h-3.5" /> Restore Workspace
-                </button>
-            )}
+            <div className="mt-1 flex justify-evenly text-base"><span className="w-10 text-center"><Ket>{labels[0]}</Ket></span><span className="w-10 text-center"><Ket>{labels[1]}</Ket></span></div>
         </div>
     );
 }
 
-function currentThemeTextColor(mode: ThemeMode) {
-    return mode === "light" ? "#FFFFFF" : "#0F172A";
+/** The state as you would write it by hand: no term for an amplitude of 0, and no 1 in front of a ket */
+const written = (qubit: Qubit) => qubit.map((c, i) => ({ c, i })).filter(({ c }) => Math.hypot(...c) > 5e-4).map(({ c, i }, k) => {
+    const text = complexText(c);
+    const both = Math.abs(c[0]) > 5e-4 && Math.abs(c[1]) > 5e-4;
+    const minus = !both && text.startsWith("−");
+    const size = both ? `(${text})` : minus ? text.slice(1) : text;
+    return { ket: String(i), before: `${k ? (minus ? "− " : "+ ") : minus ? "−" : ""}${size === "1" ? "" : size}` };
+});
+function Written({ qubit }: { qubit: Qubit }) {
+    // The space before a sign is where a long state may break onto a second line
+    return written(qubit).map(({ ket, before }, k) => <Fragment key={ket}>{k ? " " : ""}<span className="whitespace-nowrap">{before}<Ket>{ket}</Ket></span></Fragment>);
+}
+/** Half turns first, then the phase gates, each beside the one that undoes it. √X sits above √X† */
+const PAD = ["H", "X", "Y", "Z", "√X", "S", "S†", "T", "T†", "√X†"];
+// The colours gates have in the composer, as a tint rather than a solid block
+const [MIX, FLIP, PHASE] = ["bg-action/12 text-action hover:bg-action/20 dark:bg-ink/7 dark:hover:bg-action/20", "bg-ink/9 text-ink hover:bg-ink/15 dark:bg-ink/7 dark:hover:bg-ink/12", "bg-phase/12 text-phase hover:bg-phase/20 dark:bg-ink/7 dark:hover:bg-phase/20"];
+const TINT: Record<string, string> = { H: MIX, X: FLIP, Y: FLIP, "√X": MIX, "√X†": MIX };
+const MATRIX: Record<string, GateId> = { H: "H", X: "X", Y: "Y", Z: "Z", S: "S", "S†": "SDG", T: "T", "T†": "TDG", "√X": "SX", "√X†": "SXDG" };
+/** The tour: what each part is for, with something to try. Nothing moves unless the learner moves it */
+interface Stop { about: Pane | "ball" | "steps"; /** The button to light up inside that part */ press?: string; title: string; text: React.ReactNode; task?: string; /** What to say once a step of the right kind has happened */ did?: (last: Step | null, wentBack: boolean) => React.ReactNode }
+const TOUR: Stop[] = [
+    { about: "ball", title: "The arrow is your qubit", text: <>Up is <Ket>0</Ket>, down is <Ket>1</Ket>, and everything between is a mix of the two.</>, task: "Drag the tip of the arrow somewhere new.", did: (s) => s?.kind === "set" && "The state followed the arrow. Drag anywhere else to look around." },
+    { about: "gates", title: "Add a gate", text: "A gate turns the arrow, always about the same line and by the same amount.", press: "[aria-label='Hadamard gate']", task: "Press H.", did: (s) => s?.kind === "gate" && GATES[s.label] && `${s.label} turned the arrow, and it is now a step in the bar at the bottom.` },
+    { about: "state", title: "Read the state", text: <>The numbers in front of <Ket>0</Ket> and <Ket>1</Ket> are amplitudes: the square of their size is the chance of that answer. θ is how far the arrow leans from <Ket>0</Ket>, φ how far round it has gone.</> },
+    { about: "rotate", title: "Turn by any angle", text: "Pick an axis and an angle. With π the angle is in radians; a plain number is in degrees.", press: "[data-tour=turn]", task: "Set an angle, then press Turn.", did: (s) => s?.kind === "gate" && !GATES[s.label] && `${s.label} is done. The line through the ball is the axis it turned about.` },
+    { about: "measure", title: "Measure", text: "The bars give the chance of each answer in three bases.", press: "[aria-label='Measure Z']", task: "Press Measure under one of them.", did: (s) => s?.kind === "read" && <>The answer was <Ket>{s.label.slice(3)}</Ket>, and the arrow collapsed onto it.</> },
+    { about: "waves", title: "See the phase", text: "Each amplitude is a wave. In step they add up; opposite, they cancel.", press: "[data-tour=opposite]", task: "Press Opposite, or drag the waves sideways.", did: (s) => s?.kind === "set" && "The shift between the waves is φ, and the odds below follow it." },
+    { about: "steps", title: "Go back a step", text: "Everything you do is kept here in order. Press any step to return to it, or use undo and redo.", press: "[aria-label='What happened to the qubit'] button[aria-pressed=false]", task: "Press an earlier step.", did: (_, back) => back && "You are back there. Later steps stay until you do something new." },
+    { about: "view", title: "Set it up your way", text: "Choose the state to start from, hide the axis or the path, and change the colours. Then try H, Z, H and compare it with X." },
+];
+// Put away on short phones while the tour needs the room
+const SPARE = "[@media(max-width:959px)_and_(max-height:700px)]:hidden";
+const button = "flex size-10 shrink-0 items-center justify-center rounded-md text-muted transition-colors enabled:hover:bg-sunken enabled:hover:text-ink disabled:opacity-35";
+const pill = <span className="absolute inset-0 rounded-md bg-surface shadow-sm" />;
+
+export default function BlochSphereTool() {
+    const { theme } = useTheme();
+    const reduced = useReducedMotion();
+    const [steps, setSteps] = useState<Step[]>([]);
+    const [at, setAt] = useState(0); // how many steps have happened
+    const [done, setDone] = useState(1); // how far the last one has turned
+    const [held, setHeld] = useState<Vec | null>(null); // while the arrow is being dragged
+    const [tab, setTab] = useState<Tab>("gates");
+    const [open, setOpen] = useState(true);
+    const [about, setAbout] = useState<"X" | "Y" | "Z" | "n" | "U">("X");
+    const [turnBy, setTurnBy] = useState(0.5); // in units of pi
+    const [axis, setAxis] = useState<Vec>([1, 1, 0]);
+    const [u, setU] = useState<Vec>([0.5, 0, 1]);
+    const wide = useMatch(wideScreen);
+    const roomy = useMatch(roomyScreen);
+    const paneWidth = (id: Pane) => (roomy ? WIDTH[PANES[id].side] : SLIM);
+    const { desk, change, raise, toggle, tidy } = useDesk<Pane>("qbitcampus-bloch-windows-3", layout);
+    const [clear, setClear] = useState(false); // windows put aside for a moment
+    const [aiming, setAiming] = useState(false); // the rotation controls are in use
+    const [first] = useState(remembered);
+    const [look, setLook] = useState(first.look);
+    const [start, setStart] = useState(first.start);
+    const origin = useMemo(() => fromVec(STARTS[start].at), [start]);
+    useEffect(() => { try { localStorage.setItem(SETTINGS, JSON.stringify({ look, start })); } catch { /* storage blocked */ } }, [look, start]);
+    const strip = useRef<HTMLDivElement>(null);
+    const swipe = useRef<number | null>(null);
+
+    const last = at ? steps[at - 1] : null;
+    const settled = last?.to ?? origin;
+    const qubit = useMemo(() => (held ? fromVec(held) : last && done < 1 ? apply(last.turn, last.from, done) : settled), [held, last, done, settled]);
+    const vector = useMemo(() => toVec(qubit), [qubit]);
+    const { theta, phi } = angles(vector);
+    const moving = done < 1;
+
+    useEffect(() => {
+        if (!last || done > 0) return;
+        const run = animate(0, 1, { duration: reduced ? 0 : 0.35 + Math.min(0.75, Math.abs(last.turn.angle) / 4), ease: [0.45, 0, 0.2, 1], onUpdate: setDone, onComplete: () => setDone(1) });
+        return () => run.stop();
+        // Runs once per step, from its start; `done` itself only marks that start
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [last]);
+    useEffect(() => { strip.current?.scrollTo({ left: 1e5, behavior: "smooth" }); }, [steps.length]);
+
+    const push = useCallback((label: string, turn: Turn, kind: Step["kind"] = "gate", to?: Qubit) => {
+        setSteps((all) => {
+            const from = at ? all[at - 1].to : origin;
+            return [...all.slice(0, at), { label, turn, from, to: to ?? apply(turn, from), kind }];
+        });
+        setAt(at + 1);
+        setDone(0);
+        navigator.vibrate?.(8); // a small tick under the thumb, where phones allow it
+    }, [at, origin]);
+    const gate = (id: string) => push(id, GATES[id]);
+    const goTo = (n: number) => { setAt(n); setDone(1); };
+    const place = (v: Vec) => { push("Set", between(toVec(settled), v), "set", fromVec(v)); };
+
+    /** The arrow, or a wave, let go after being dragged */
+    const letGo = () => { if (held) { setHeld(null); push("Set", between(toVec(settled), held), "set", fromVec(held)); setDone(1); } };
+
+    const chosen = useMemo((): Turn | null => {
+        if (about === "U") return uTurn(u[0] * Math.PI, u[1] * Math.PI, u[2] * Math.PI);
+        if (about === "n") return Math.hypot(...axis) < 1e-6 ? null : { axis: norm(axis), angle: turnBy * Math.PI, phase: 0 };
+        return { axis: BASES[about].axis, angle: turnBy * Math.PI, phase: 0 };
+    }, [about, u, axis, turnBy]);
+    const preview = useMemo(() => ((wide ? desk.rotate.open && aiming : tab === "rotate" && open) && !moving && !held && chosen ? { from: toVec(settled), turn: chosen } : null), [wide, desk.rotate.open, aiming, tab, open, moving, held, chosen, settled]);
+
+    const trail = useMemo(() => {
+        if (!look.trail) return [];
+        return steps.slice(Math.max(0, at - look.length), at).flatMap((s, i, all) => {
+            const points = arc(toVec(s.from), s.turn, i === all.length - 1 ? done : 1);
+            return i ? points.slice(1) : points;
+        }).filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1], p[2] - all[i - 1][2]) > 1e-4);
+    }, [steps, at, done, look.trail, look.length]);
+
+    const measure = (basis: BasisName) => {
+        const first = Math.random() < chance(vector, basis);
+        const pole = BASES[basis].axis.map((x) => (first ? x : -x)) as Vec;
+        push(`${basis}: ${BASES[basis].labels[first ? 0 : 1]}`, between(toVec(settled), pole), "read", fromVec(pole));
+    };
+    const stage = useRef<HTMLDivElement>(null);
+    const free = useRef<HTMLDivElement>(null);
+    const [room, setRoom] = useState<Room | null>(null);
+    useEffect(() => {
+        const refit = () => {
+            if (!stage.current || !free.current) return; // on the way out
+            const [all, part] = [stage.current.getBoundingClientRect(), free.current.getBoundingClientRect()];
+            const next = { left: part.left - all.left, right: all.right - part.right, top: part.top - all.top, bottom: all.bottom - part.bottom };
+            setRoom((was) => (was && (Object.keys(next) as (keyof Room)[]).every((k) => Math.abs(was[k] - next[k]) < 0.5) ? was : next));
+        };
+        const watch = new ResizeObserver(refit);
+        watch.observe(stage.current!);
+        watch.observe(free.current!);
+        return () => watch.disconnect();
+    }, []);
+    const shot = useRef<(() => Shot) | null>(null);
+    const [note, setNote] = useState("");
+    useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(""), 2600); return () => clearTimeout(timer); }, [note]);
+    const figure = () => {
+        const css = getComputedStyle(document.querySelector(".bloch")!);
+        return drawFigure(shot.current!(), [
+            { text: "|ψ⟩", ket: true }, { text: " = " },
+            ...written(qubit).flatMap(({ ket, before }, k) => [{ text: `${k ? " " : ""}${before}` }, { text: `|${ket}⟩`, ket: true }]),
+        ], [
+            { text: "θ", color: css.getPropertyValue("--excited-ink") }, { text: ` ${theta.toFixed(0)}°      ` }, { text: "φ", color: css.getPropertyValue("--phase") }, { text: ` ${phi.toFixed(0)}°` },
+        ], at ? [
+            // The last six, after the state they started from, or dots when there were more
+            at > 6 ? { text: "…" } : { text: `|${STARTS[start].label}⟩`, ket: true }, ...steps.slice(Math.max(0, at - 6), at).map(({ label }) => ({ text: label })),
+        ] : []);
+    };
+    const save = async () => { try { download("bloch-sphere.png", await figure()); setNote("Picture downloaded"); } catch { setNote("The picture could not be made"); } };
+    const copy = async () => {
+        try {
+            // Handed over unfinished, because Safari only allows copying straight after a press
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": figure() })]);
+            setNote("Picture copied");
+        } catch { setNote("This browser doesn’t allow copying pictures. Use Download."); }
+    };
+
+    const [tour, setTour] = useState<{ stop: number; last: Step | null; at: number; did: React.ReactNode } | null>(null);
+    const tourButton = useRef<HTMLButtonElement>(null);
+    const stop = tour && TOUR[tour.stop];
+    const tried = tour && !tour.did && !moving && !held && last !== tour.last && stop!.did?.(last, at < tour.at || at < steps.length);
+    if (tried) setTour({ ...tour, did: tried });
+    const lead = (n: number) => {
+        const { about } = TOUR[n];
+        const pane = about === "ball" || about === "steps" ? null : about;
+        if (wide) {
+            setClear(false);
+            // A closed window stays closed: its button lights up, so the learner finds out how to open it
+            if (pane && desk[pane].open) { change(pane, { folded: false }); raise(pane); }
+        } else if (pane && pane !== "state") { setTab(pane); setOpen(true); }
+        else setOpen(false); // the ball gets the room
+        setTour({ stop: n, last, at, did: null });
+    };
+    const endTour = () => { setOpen(true); setTour(null); tourButton.current?.focus(); };
+    const lit = (about: Stop["about"]) => (stop?.about === about ? "guided" : "");
+    // On the desk, the button that opens the window lights up too, and comes first while the window is closed
+    const pane = wide && stop && stop.about !== "ball" && stop.about !== "steps" ? stop.about : null;
+    const shut = pane && !desk[pane].open ? RAIL.find((r) => r[0] === pane)![1] : null;
+    const guide = tour && stop && (
+        <Tour press={[...(pane ? [`[data-rail=${pane}]`] : []), ...(stop.press && !shut ? [stop.press] : [])]} keep={stop.about === "ball" ? undefined : "[data-ball]"} docked={!wide}
+            at={tour.stop} count={TOUR.length} title={stop.title} task={shut ? `Press ${shut} in the bar on the left to open its window.` : stop.task} did={tour.did || undefined} onGo={lead} onClose={endTour}>{stop.text}</Tour>
+    );
+
+    const keys = useRef<(e: KeyboardEvent) => void>(() => { });
+    useEffect(() => {
+        keys.current = (e) => {
+            if (e.altKey || (e.target as HTMLElement).matches?.("input:not([type=range]):not([type=checkbox])")) return;
+            const key = e.key.toLowerCase();
+            const held = e.metaKey || e.ctrlKey;
+            const does = held
+                ? key === "z" ? () => (e.shiftKey ? at < steps.length && goTo(at + 1) : at && goTo(at - 1)) : null
+                : GATES[key.toUpperCase()] ? () => gate(key.toUpperCase()) : key === "backspace" ? () => at && goTo(at - 1) : null;
+            if (does) { e.preventDefault(); does(); }
+        };
+    });
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => keys.current(e);
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+
+    const setting = (key: "trail" | "angles" | "axis", name: string) => (
+        <label className="flex min-h-11 items-center justify-between text-base">{name}<input type="checkbox" checked={look[key]} onChange={(e) => setLook({ ...look, [key]: e.target.checked })} className="size-5 accent-[var(--action)]" /></label>
+    );
+    const slider = (key: "length" | "thickness", name: string, min: number, max: number, step: number, shown: string) => (
+        <label className="flex min-h-11 items-center gap-3 text-base"><span className="w-28 shrink-0">{name}</span><input type="range" className="range min-w-0 flex-1" min={min} max={max} step={step} value={look[key]} onChange={(e) => setLook({ ...look, [key]: Number(e.target.value) })} /><span className="w-10 text-right tabular-nums text-muted">{shown}</span></label>
+    );
+    const colour = (key: "arrow" | "path", name: string, usual: string) => (
+        <label className="flex min-h-11 items-center justify-between text-base">{name}<input type="color" value={look[key] ?? usual} onChange={(e) => setLook({ ...look, [key]: e.target.value })} className="h-8 w-12 cursor-pointer rounded-md border bg-transparent p-0.5" /></label>
+    );
+
+    const panels: Record<Tab, React.ReactNode> = {
+        gates: (
+            <>
+                <div className="grid grid-cols-5 gap-1.5 min-[960px]:gap-2">
+                    {PAD.map((id) => (
+                        <button key={id} onClick={() => gate(id)} title={GATES[id].name} aria-label={`${GATES[id].name} gate`} className={`h-11 rounded-lg font-display text-lg font-semibold transition-[scale,background-color] duration-150 active:scale-92 ${TINT[id] ?? PHASE}`}>{id}</button>
+                    ))}
+                </div>
+                <p aria-live="polite" className="mt-2.5 min-h-12 text-base leading-6 text-muted min-[960px]:mt-4">
+                    {last?.kind === "gate" && GATES[last.label] ? <><b className="font-semibold text-ink">{GATES[last.label].name}.</b> {GATES[last.label].does}</> : "Each gate turns the arrow. Press one, or drag the arrow’s tip."}
+                </p>
+                {last?.kind === "gate" && MATRIX[last.label] && (
+                    <div className="mt-4 max-[959px]:hidden">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <div className="grid shrink-0 grid-cols-2 gap-x-4 gap-y-1 rounded-md border-x-2 border-ink px-3 py-1.5 text-center text-base tabular-nums">
+                                {matrix(MATRIX[last.label]).map((x, i) => <span key={i}>{complexText(x as [number, number])}</span>)}
+                            </div>
+                            <p className="min-w-28 flex-1 text-base text-muted">{Math.round((last.turn.angle * 180) / Math.PI)}° about the {last.label === "H" ? "line halfway between X and Z" : `${last.turn.axis[0] ? "X" : last.turn.axis[1] ? "Y" : "Z"} axis`}</p>
+                        </div>
+                    </div>
+                )}
+            </>
+        ),
+        rotate: (
+            <>
+                <Slide current={about} role="group" aria-label="Turn about" pill={pill} className="flex rounded-lg bg-sunken p-1">
+                    {([["X", "X"], ["Y", "Y"], ["Z", "Z"], ["n", "Any axis"], ["U", "U gate"]] as const).map(([id, name]) => (
+                        <button key={id} aria-pressed={about === id} onClick={() => setAbout(id)} className={`h-10 flex-1 whitespace-nowrap px-2 text-base ${about === id ? "font-medium" : "text-muted hover:text-ink"}`}>{name}</button>
+                    ))}
+                </Slide>
+                {about === "n" && (
+                    <div className="mt-4 grid grid-cols-3 gap-2">
+                        {(["x", "y", "z"] as const).map((name, i) => (
+                            <label key={name} className="flex items-center gap-2 text-base">{name}<input type="number" step="0.1" value={axis[i]} onChange={(e) => setAxis(axis.map((x, k) => (k === i ? Number(e.target.value) || 0 : x)) as Vec)} className="h-10 w-full min-w-0 rounded-md border bg-surface px-2 tabular-nums" /></label>
+                        ))}
+                    </div>
+                )}
+                <div className="mt-4 space-y-3 max-[959px]:mt-3">
+                    {about === "U"
+                        ? ["θ", "φ", "λ"].map((name, i) => <AngleDial key={name} name={name} value={u[i]} onChange={(x) => setU(u.map((v, k) => (k === i ? x : v)) as Vec)} />)
+                        : <AngleDial name="θ" value={turnBy} onChange={setTurnBy} />}
+                </div>
+                <button data-tour="turn" disabled={!chosen} onClick={() => { push(about === "U" ? "U" : `R${about}(${angleText(turnBy)})`, chosen!); }} className="btn btn-primary mt-4 w-full max-[959px]:mt-3 disabled:opacity-40">
+                    {about === "U" ? "Apply U" : `Turn ${Math.round(turnBy * 180)}° about ${about === "n" ? "this axis" : about}`}
+                </button>
+            </>
+        ),
+        measure: (
+            <>
+                <div className="grid grid-cols-3 divide-x">
+                    {(Object.keys(BASES) as BasisName[]).map((basis) => (
+                        <section key={basis} aria-label={`${basis} basis`} className="min-w-0 px-2 first:pl-0 last:pr-0">
+                            <h3 className="text-center font-sans text-base font-semibold tracking-normal">{basis} basis</h3>
+                            <Histogram basis={basis} chance={chance(vector, basis)} />
+                            <button onClick={() => measure(basis)} disabled={moving} aria-label={`Measure ${basis}`} className="mt-3 h-10 w-full rounded-md bg-sunken text-base font-medium transition-colors enabled:hover:bg-action enabled:hover:text-on-action">Measure</button>
+                        </section>
+                    ))}
+                </div>
+                <p aria-live="polite" className="mt-3 min-h-10 text-sm text-muted">
+                    {last?.kind === "read" && !held ? <>The answer was <b className="font-semibold text-ink"><Ket>{last.label.slice(3)}</Ket></b>. The qubit has collapsed onto it, so measuring {last.label[0]} again gives the same.</> : "A measurement gives one answer, and the arrow collapses onto it."}
+                </p>
+            </>
+        ),
+        waves: (
+            <Waves vector={vector} onDrag={setHeld} onDrop={letGo} onPlace={place} />
+        ),
+        view: (
+            <>
+                <h3 id="start-at" className="font-sans text-base font-semibold tracking-normal">Starting state</h3>
+                <div role="group" aria-labelledby="start-at" className="mt-1.5 grid grid-cols-3 gap-1.5">
+                    {STARTS.map(({ label, says }, i) => <button key={label} aria-pressed={i === start} aria-label={`Start at ket ${says}`} onClick={() => { goTo(0); setSteps([]); setStart(i); }} className={`h-10 rounded-md text-lg font-bold transition-colors ${i === start ? "bg-tint text-action" : "bg-sunken hover:bg-line"}`}><Ket>{label}</Ket></button>)}
+                </div>
+                <p className="mb-2 mt-1.5 text-sm text-muted">Choosing one starts the steps again from there.</p>
+                {setting("trail", "Path of the arrow")}
+                {setting("axis", "Rotation axis")}
+                {setting("angles", "Angles θ and φ")}
+                {slider("length", "Steps shown", 1, 40, 1, String(look.length))}
+                {slider("thickness", "Path width", 0.002, 0.04, 0.002, String(Math.round(look.thickness * 500)))}
+                {colour("arrow", "Arrow colour", COLORS[theme === "dark" ? "dark" : "light"].arrow)}
+                {colour("path", "Path colour", COLORS[theme === "dark" ? "dark" : "light"].path)}
+            </>
+        ),
+    };
+
+    const chip = (here: boolean, past: boolean) => `h-10 shrink-0 rounded-lg px-3 text-base font-medium transition-colors ${here ? "bg-ink text-bg" : past ? "bg-surface hover:bg-line" : "bg-transparent text-muted hover:bg-line"}`;
+
+    const readout = (
+        <>
+            <p className="text-lg font-bold tabular-nums [@media(max-width:959px)_and_(max-height:640px)]:text-base min-[960px]:min-h-14 min-[960px]:text-xl"><Ket>ψ</Ket> = <Written qubit={qubit} /></p>
+            <p className="mt-0.5 flex flex-wrap gap-x-4 text-base tabular-nums min-[960px]:mt-2"><span><b className="font-semibold text-excited-ink">θ</b> {theta.toFixed(0)}°</span><span><b className="font-semibold text-phase">φ</b> {phi.toFixed(0)}°</span></p>
+        </>
+    );
+    const windows: Record<Pane, React.ReactNode> = {
+        ...panels,
+        rotate: <div onPointerEnter={() => setAiming(true)} onPointerLeave={() => setAiming(false)} onFocus={() => setAiming(true)} onBlur={() => setAiming(false)}>{panels.rotate}</div>,
+        state: (
+            <>
+                {readout}
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-base tabular-nums">
+                    {(["x", "y", "z"] as const).map((name, i) => <div key={name} className="flex gap-2 rounded-md bg-sunken px-2.5 py-1"><dt className="text-muted">{name}</dt><dd>{(Math.abs(vector[i]) < 5e-4 ? 0 : vector[i]).toFixed(3)}</dd></div>)}
+                </dl>
+            </>
+        ),
+    };
+    const railButton = "relative flex h-15 w-full flex-col items-center justify-center gap-1 text-sm font-medium outline-offset-[-4px] transition-colors";
+
+    return (
+        <div data-window className="bloch flex h-dvh flex-col bg-bg">
+            <ToolBar name="Bloch sphere" short="Bloch">
+                <button ref={tourButton} aria-pressed={!!tour} aria-label="Tour" title="Tour" onClick={() => (tour ? endTour() : lead(0))} className="flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-md px-2 text-base hover:bg-sunken md:px-3 aria-pressed:bg-tint aria-pressed:text-action"><Signpost size={18} aria-hidden="true" /><span className="max-[379px]:hidden">Tour</span></button>
+                <Menu
+                    name="Save picture" bare align="end" className="flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-md text-base hover:bg-sunken aria-expanded:bg-sunken md:px-3"
+                    label={<><ImageDown size={18} aria-hidden="true" /><span className="max-md:hidden">Save picture</span></>}
+                    items={[{ label: "Copy picture", note: "To paste into a document or chat", icon: <Copy size={18} />, onSelect: copy }, { label: "Download picture", note: "As a PNG file", icon: <Download size={18} />, onSelect: save }]}
+                />
+                <span className="max-md:hidden"><ThemeSwitch /></span><span className="md:hidden"><ThemeSwitch compact /></span>
+            </ToolBar>
+
+            <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
+                {wide && (
+                    <div className="flex w-18 shrink-0 flex-col overflow-y-auto border-r bg-surface" role="group" aria-label="Windows">
+                        {RAIL.map(([id, name, Icon]) => {
+                            const on = desk[id].open && !clear;
+                            return (
+                                <button key={id} data-rail={id} aria-pressed={on} title={`${on ? "Close" : "Open"} ${PANES[id].title.toLowerCase()}`} onClick={() => { if (clear) { setClear(false); if (!desk[id].open) toggle(id); } else toggle(id); }} className={`${railButton} ${on ? "text-action" : "text-muted hover:text-ink"}`}>
+                                    <span aria-hidden="true" className={`absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-action transition-[scale] duration-200 ${on ? "" : "scale-y-0"}`} />
+                                    <Icon size={20} aria-hidden="true" />{name}
+                                </button>
+                            );
+                        })}
+                        <button onClick={() => { setClear(false); tidy(); }} title="Put the windows back where they started" className={`${railButton} mt-auto border-t text-muted hover:text-ink`}><LayoutDashboard size={20} aria-hidden="true" />Tidy</button>
+                    </div>
+                )}
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {guide}
+                    <div ref={stage} className="relative min-h-0 flex-1 touch-none overflow-hidden">
+                        <div className="absolute inset-0 isolate">
+                            {room && <Sphere room={room} shot={shot} dark={theme === "dark"} vector={vector} trail={trail} axis={moving && last?.kind === "gate" ? last.turn.axis : null} preview={preview} look={look}
+                                onPole={place} onDrag={setHeld} onDrop={letGo} />}
+                        </div>
+                        {/* The part no window covers: the ball goes here, though it may grow past it when zoomed */}
+                        <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex flex-col min-[960px]:top-0 ${stop?.about === "ball" ? "top-[4.5rem]" : tour && stop?.about !== "state" ? "top-12 [@media(max-width:959px)_and_(max-height:700px)]:top-0" : "top-12 [@media(max-width:959px)_and_(max-height:640px)]:top-16"}`} style={wide && !clear ? { left: (roomy ? WIDTH.left : SLIM) + 24, right: (roomy ? WIDTH.right : SLIM) + 24 } : undefined}>
+                            <div ref={free} data-ball className={`min-h-0 flex-1 rounded-2xl ${lit("ball")}`} />
+                        </div>
+                        {wide
+                            ? !clear && (Object.keys(PANES) as Pane[]).filter((id) => desk[id].open).map((id) => (
+                                <Float key={id} title={PANES[id].title} width={paneWidth(id)} spot={desk[id]} onChange={(to) => change(id, to)} onRaise={() => raise(id)} lit={stop?.about === id}>{windows[id]}</Float>
+                            ))
+                            : <div className={`pointer-events-none absolute inset-x-4 top-3 ${stop?.about === "state" ? "guided rounded-sm !outline-offset-6" : tour && stop?.about !== "ball" ? SPARE : ""}`}>{readout}</div>}
+                        <p role="status" className={`pointer-events-none absolute bottom-18 left-1/2 z-50 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-lg bg-ink px-4 py-2.5 text-center text-base text-bg transition-opacity duration-200 ${note ? "" : "opacity-0"}`}>{note}</p>
+                        {(() => {
+                            const hidden = wide ? clear : !open;
+                            const says = wide ? (hidden ? "Show the windows" : "Hide the windows") : hidden ? "Show the controls" : "Hide the controls";
+                            return (
+                                <button onClick={() => (wide ? setClear(!clear) : setOpen(!open))} aria-pressed={hidden} aria-label={says} title={says} className={`absolute bottom-3 flex size-11 items-center justify-center rounded-full bg-surface text-muted shadow-sm hover:text-ink ${wide ? "" : "right-3"}`} style={wide ? { left: `calc(50% + ${clear || !roomy ? 0 : (WIDTH.left - WIDTH.right) / 2}px - 1.375rem)` } : undefined}>
+                                    {hidden ? <Minimize2 size={19} /> : <Maximize2 size={19} />}
+                                </button>
+                            );
+                        })()}
+                    </div>
+
+                    <div className={`flex shrink-0 items-center gap-1 bg-sunken px-2 py-1.5 ${lit("steps")} ${tour && !lit("steps") ? SPARE : ""}`}>
+                        <div ref={strip} className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="group" aria-label="What happened to the qubit">
+                            <button onClick={() => goTo(0)} aria-pressed={at === 0} aria-label={`Start, ket ${STARTS[start].says}`} className={chip(at === 0, true)}><Ket>{STARTS[start].label}</Ket></button>
+                            {steps.map((s, i) => <button key={i} onClick={() => goTo(i + 1)} aria-pressed={at === i + 1} title="Go back to here" className={chip(at === i + 1, i < at)}>{s.label}</button>)}
+                        </div>
+                        <button className={button} aria-label="Undo" title="Undo" disabled={!at} onClick={() => goTo(at - 1)}><Undo2 size={19} /></button>
+                        <button className={button} aria-label="Redo" title="Redo" disabled={at === steps.length} onClick={() => goTo(at + 1)}><Redo2 size={19} /></button>
+                        <button className={button} aria-label="Start again" title="Start again" disabled={!steps.length} onClick={() => { goTo(0); setSteps([]); }}><RotateCcw size={18} /></button>
+                    </div>
+                </div>
+
+                {!wide && <div className="flex shrink-0 flex-col rounded-t-3xl bg-surface">
+                    <button
+                        aria-label={open ? "Fold the controls away" : "Open the controls"} aria-expanded={open} className="flex h-6 touch-none items-center justify-center"
+                        onPointerDown={(e) => { swipe.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }}
+                        onPointerUp={(e) => { const by = e.clientY - (swipe.current ?? e.clientY); swipe.current = null; if (Math.abs(by) > 24) setOpen(by < 0); else setOpen(!open); }}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open); } }}
+                    ><span className="h-1 w-10 rounded-full bg-wire" /></button>
+                    <Slide current={tab} role="group" aria-label="Controls" pill={<span className="absolute inset-1 rounded-lg bg-tint" />} className={`flex border-t px-1 pb-[var(--safe-b)] order-3 ${tour ? SPARE : ""}`}>
+                        {TABS.map(([id, name, Icon]) => (
+                            <button key={id} aria-pressed={tab === id} onClick={() => { setOpen(tab !== id || !open); setTab(id); }} className={`flex h-15 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium outline-offset-[-4px] transition-colors ${tab === id ? "text-action" : "text-muted hover:text-ink"}`}><Icon size={20} aria-hidden="true" />{name}</button>
+                        ))}
+                    </Slide>
+                    <section aria-label={TABS.find((t) => t[0] === tab)![1]} className={`grid ${lit(tab)} transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.2,0.8,0.3,1)] ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`} inert={!open}>
+                        <div className="min-h-0 overflow-hidden"><div className={`${tour ? "max-h-[min(20rem,32dvh)]" : "max-h-[min(20rem,37dvh)]"} ${tab === "waves" && !tour ? "[@media(min-height:740px)]:max-h-[min(24rem,46dvh)]" : ""} overflow-y-auto overscroll-contain px-4 pb-3 pt-1`}>{panels[tab]}</div></div>
+                    </section>
+                </div>}
+            </main>
+        </div>
+    );
 }

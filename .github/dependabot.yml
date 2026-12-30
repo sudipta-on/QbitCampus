@@ -1,0 +1,11 @@
+# Once a month, GitHub suggests newer versions of the packages, all in one pull request
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/", "/server"]
+    schedule: { interval: monthly }
+    groups: { packages: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

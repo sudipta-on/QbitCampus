@@ -1,0 +1,7 @@
+{
+  "name": "qbitcampus-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "redis": "^5.8.0" }
+}

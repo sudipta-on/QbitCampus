@@ -1,89 +1,60 @@
-import { motion } from "framer-motion";
-import { Atom } from "lucide-react";
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { FaGithub, FaLinkedin } from "react-icons/fa";
+import { Brand } from "../common/Logo";
+import ThemePicker from "../common/ThemePicker";
+import { LEGAL } from "../../content/legal";
+
+const EXPLORE = [
+    { to: "/courses", label: "Courses" },
+    { to: "/composer", label: "Circuit composer" },
+    { to: "/playground", label: "Playground" },
+    { to: "/hardware", label: "Hardware" },
+];
+
+const PROFILES = [
+    { href: "https://github.com/sudipta-on", label: "GitHub", icon: FaGithub },
+    { href: "https://linkedin.com/in/sudipta-majumder", label: "LinkedIn", icon: FaLinkedin },
+];
+
+const link = "inline-flex min-h-11 items-center gap-2 text-base text-muted transition-colors hover:text-ink md:min-h-9";
+
+function Column({ title, children }: { title: string; children: ReactNode }) {
+    return (
+        <div>
+            <h2 className="mb-1 font-sans text-base font-semibold tracking-normal">{title}</h2>
+            <ul>{children}</ul>
+        </div>
+    );
+}
 
 export default function Footer() {
     return (
-        <footer className="relative w-full overflow-hidden border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#050816] z-20">
-            {/* Top Accent Line */}
-            <div className="absolute top-0 left-0 h-[2px] w-full bg-gradient-to-r from-transparent via-sky-500 to-transparent" />
-
-            {/* Background Glow */}
-            <div className="absolute inset-0 pointer-events-none">
-                <div className="absolute -top-32 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-sky-500/5 blur-[140px]" />
-                <div className="absolute bottom-0 right-0 h-64 w-64 rounded-full bg-violet-500/5 blur-[140px]" />
-            </div>
-
-            <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-10">
-                <div className="flex flex-col items-center justify-between gap-6 md:gap-8 text-center md:text-left md:flex-row">
-
-                    {/* Brand */}
-                    <div className="flex flex-col sm:flex-row items-center gap-4">
-                        <motion.div
-                            whileHover={{
-                                rotate: 360,
-                                scale: 1.12,
-                            }}
-                            transition={{
-                                rotate: {
-                                    duration: 0.8,
-                                    ease: "easeInOut",
-                                },
-                                scale: {
-                                    duration: 0.25,
-                                },
-                            }}
-                            className="flex h-12 w-12 items-center justify-center rounded-xl border border-sky-200 dark:border-sky-900 bg-white dark:bg-slate-900 shadow-sm cursor-pointer shrink-0">
-                            <Atom size={22} className="text-sky-500" />
-                        </motion.div>
-
-                        <div>
-                            <h3 className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                                QuantumVerse
-                            </h3>
-                            <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                                Interactive Quantum Computing Learning Platform
-                            </p>
-                        </div>
+        <footer className="border-t pb-[var(--tabbar)]">
+            <div className="page">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-8 py-12 md:grid-cols-[1fr_auto_auto] md:gap-x-24 md:py-16">
+                    <div className="max-md:col-span-2">
+                        <Brand className="inline-flex" />
+                        <p className="mt-2 max-w-64 text-base text-muted">Learn quantum computing by building it. Free and open source.</p>
                     </div>
-
-                    {/* Copyright */}
-                    <div className="text-center">
-                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                            © {new Date().getFullYear()} QuantumVerse
-                        </p>
-                        <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                            Designed & Developed by
-                            <span className="ml-1 font-semibold text-sky-500 dark:text-cyan-400">
-                                Sudipta Majumder
-                            </span>
-                        </p>
+                    <Column title="Explore">
+                        {EXPLORE.map((l) => <li key={l.to}><Link to={l.to} className={link}>{l.label}</Link></li>)}
+                    </Column>
+                    <Column title="Contact">
+                        <li><Link to="/about#contact" className={link}>Contact us</Link></li>
+                        {PROFILES.map(({ href, label, icon: Icon }) => (
+                            <li key={label}>
+                                <a href={href} target="_blank" rel="noopener noreferrer" className={link}><Icon aria-hidden="true" /> {label}</a>
+                            </li>
+                        ))}
+                    </Column>
+                </div>
+                <div className="flex flex-col gap-5 border-t py-6 sm:flex-row-reverse sm:items-center sm:justify-between">
+                    <ThemePicker />
+                    <div>
+                        <ul className="flex flex-wrap gap-x-6">{LEGAL.map((p) => <li key={p.path}><Link to={p.path} className={link}>{p.name}</Link></li>)}</ul>
+                        <p className="text-base text-muted">© {new Date().getFullYear()} QbitCampus. Designed and developed by Sudipta Majumder.</p>
                     </div>
-
-                    {/* Social Links */}
-                    <div className="flex items-center gap-3">
-                        <motion.a
-                            whileHover={{ y: -3, scale: 1.05 }}
-                            whileTap={{ scale: 0.95 }}
-                            href="https://github.com/sudipta-on"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-all hover:border-sky-500 hover:text-sky-500">
-                            <FaGithub />
-                            GitHub
-                        </motion.a>
-                        <motion.a
-                            whileHover={{ y: -3, scale: 1.05 }}
-                            whileTap={{ scale: 0.95 }}
-                            href="https://linkedin.com/in/sudipta-majumder"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-all hover:border-blue-500 hover:text-blue-500">
-                            <FaLinkedin />
-                            LinkedIn
-                        </motion.a>
-                    </div>
-
                 </div>
             </div>
         </footer>
