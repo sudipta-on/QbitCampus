@@ -1,8 +1,9 @@
 import { Suspense, type ReactNode } from "react";
-import { Routes, Route, useLocation } from "react-router-dom";
+import { Navigate, Routes, Route, useLocation } from "react-router-dom";
 
 import MainLayout from "../components/layout/MainLayout";
 import { CatalogSkeleton, ComposerSkeleton, CourseSkeleton, HomeSkeleton, PlaygroundSkeleton, ToolSkeleton } from "../components/common/Skeleton";
+import { inApp } from "../lib/app";
 import { LEGAL } from "../content/legal";
 import NotFound from "../pages/NotFound";
 import { About, Composer, Course, Courses, Hardware, Home, Legal, Playground, Tool } from "./screens";
@@ -21,7 +22,7 @@ export default function AppRouter() {
     return (
         <Routes>
             <Route element={<MainLayout />}>
-                <Route path="/" element={<Screen skeleton={<HomeSkeleton />}><Home /></Screen>} />
+                <Route path="/" element={inApp ? <Navigate to="/courses" replace /> : <Screen skeleton={<HomeSkeleton />}><Home /></Screen>} />
                 <Route path="/courses" element={<Screen skeleton={<CatalogSkeleton />}><Courses /></Screen>} />
                 <Route path="/courses/:slug" element={<Screen skeleton={<CourseSkeleton />}><Course /></Screen>} />
                 <Route path="/playground" element={<Screen skeleton={<PlaygroundSkeleton />}><Playground /></Screen>} />

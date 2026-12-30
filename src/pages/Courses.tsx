@@ -25,7 +25,7 @@ export default function Courses() {
         <div className="page pb-16 pt-7 md:pb-24 md:pt-14">
             <h1 className="text-4xl md:text-6xl">Courses</h1>
             <p className="mt-3 max-w-lg text-lg text-muted">
-                Start with the introduction if you’re new. Your place is saved in this browser.
+                Start with the introduction if you’re new. Your place is saved on this device.
             </p>
 
             <div className="mt-7 flex flex-col gap-3 md:flex-row md:items-center">

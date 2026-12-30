@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { motion } from "framer-motion";
-import { NAV } from "./nav";
+import { TABS } from "./nav";
 
 /** Phone navigation. Tapping the tab you are on scrolls it back to the top. */
 export default function TabBar() {
@@ -9,7 +9,7 @@ export default function TabBar() {
             aria-label="Main"
             className="bar-surface fixed inset-x-0 bottom-0 z-40 grid h-[var(--tabbar)] grid-cols-5 border-t pb-[var(--safe-b)] md:hidden"
         >
-            {NAV.slice(0, 5).map(({ name, path, icon: Icon }) => (
+            {TABS.map(({ name, path, icon: Icon }) => (
                 <NavLink key={path} to={path} end={path === "/"} className="outline-offset-[-4px]">
                     {({ isActive }) => (
                         <span

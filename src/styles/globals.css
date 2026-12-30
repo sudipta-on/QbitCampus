@@ -1,7 +1,8 @@
 @import "tailwindcss";
-@import "@fontsource-variable/familjen-grotesk";
-@import "@fontsource-variable/atkinson-hyperlegible-next";
-@import "@fontsource-variable/atkinson-hyperlegible-mono";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -116,11 +117,12 @@
   --color-excited-ink: var(--excited-ink);
   --color-danger: var(--danger);
 
-  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
-  --font-display: "Familjen Grotesk Variable", system-ui, sans-serif;
+  /* One family for everything: IBM Plex, as on IBM's own quantum pages */
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans Variable", system-ui, sans-serif;
   /* Quantum notation: the KaTeX face, so kets match the notebooks */
   --font-serif: KaTeX_Main, "Times New Roman", serif;
-  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, Menlo, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
 
 /* Heights shared by the fixed bars and everything that must clear them */
@@ -157,11 +159,12 @@
   }
   h1, h2, h3 {
     font-family: var(--font-display);
-    font-weight: 500;
-    line-height: 1.1;
-    letter-spacing: -0.025em;
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
     text-wrap: balance;
   }
+  h3 { font-weight: 500; }
   p { text-wrap: pretty; }
   button, a, summary, input { touch-action: manipulation; }
   button:not(:disabled), summary { cursor: pointer; }
@@ -279,6 +282,23 @@
   .lab-more:is(:hover, :focus-visible) .lab-gate { opacity: 1; }
   @media (prefers-reduced-motion: no-preference) { .lab-more:is(:hover, :focus-visible) .lab-gate { transform: translateY(-5px); } }
 
+  /* The phone near the end of the landing page. The app grows out of its icon, plays the opening screen, then shows the courses */
+  .pocket { position: relative; display: block; width: min(100%, 17.5rem); aspect-ratio: 390 / 844; margin-inline: auto; overflow: hidden; border-radius: 2.6rem; border: 0.55rem solid #1b2027; background: linear-gradient(160deg, color-mix(in srgb, var(--action) 34%, var(--bg)), color-mix(in srgb, var(--action) 8%, var(--bg))); box-shadow: 0 0 0 1px var(--line), 0 30px 60px -24px rgb(10 20 40 / 0.4); }
+  .dark .pocket { border-color: #3b3f46; }
+  .pocket-home { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.35rem 1rem; padding: 0 1.2rem 1.6rem; }
+  .pocket-home > * { aspect-ratio: 1; border-radius: 26%; }
+  .pocket-other { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  .pocket-icon { overflow: hidden; box-shadow: 0 0 0 3px var(--surface), 0 6px 16px -4px rgb(10 20 40 / 0.45); transition: scale 0.25s; }
+  .pocket:hover .pocket-icon { scale: 1.08; }
+  .pocket-app { position: absolute; inset: 0; overflow: hidden; background: var(--bg); transform-origin: 36.5% 81%; transform: scale(0.12); opacity: 0; border-radius: 40%; transition: transform 0.45s cubic-bezier(0.3, 0, 0.1, 1), opacity 0.18s 0.22s, border-radius 0.45s; }
+  .pocket-app:not([data-stage="home"]) { transform: none; opacity: 1; border-radius: 0; transition-delay: 0s; }
+  .pocket-shot { width: 100%; height: 100%; object-fit: cover; }
+  .pocket-start { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.6rem; background: var(--bg); transition: opacity 0.35s; }
+  .pocket-app[data-stage="open"] .pocket-start { opacity: 0; }
+  .pocket-app[data-stage="opening"] .logo-orbit { animation: pocket-orbit 0.8s 0.25s cubic-bezier(0.5, 0, 0.2, 1) both; }
+  @keyframes pocket-orbit { from { rotate: -292deg; } }
+  @media (prefers-reduced-motion: reduce) { .pocket-app, .pocket-start, .pocket-icon { transition: none !important; } .pocket-app .logo-orbit { animation: none !important; } }
+
   /* The name of a piece on the BB84 bench */
   .instrument { animation: instrument 0.2s ease-out; }
   @keyframes instrument { from { opacity: 0; transform: translateY(4px); } }
@@ -298,6 +318,8 @@
 
   /* Tool launcher: a tile's picture plays while the tile is pointed at or focused, and on touch screens while the launcher is open */
   .tool-art * { animation: 0s ease-in-out infinite paused; }
+  /* The picture of a playground tile stands on its own quiet ground */
+  .play-stage { background: radial-gradient(ellipse at 50% 42%, var(--surface), color-mix(in srgb, var(--sunken) 72%, var(--surface)) 88%); }
   /* The arrow on links: one leaves, the next follows it in */
   .go { position: relative; display: inline-block; flex-shrink: 0; overflow: hidden; }
   .go svg { position: absolute; inset: 0; transition: translate 0.45s cubic-bezier(0.65, 0, 0.2, 1); }
@@ -311,11 +333,9 @@
   @media (prefers-reduced-motion: reduce) { .go svg { transition: none; } }
 
   /* The Playground's tiles: plain panels, with one blue for whatever moves in the picture */
-  .tile {
-    --tile-pop: var(--action); --tile-line: #6d7c92; --tile-lit: #f5f8fd; --tile-shade: #d3dff0;
-    background: var(--surface); border: 1px solid var(--line);
-  }
-  .dark .tile { --tile-line: #8794a6; --tile-lit: #37424f; --tile-shade: #232a33; }
+  .tile { background: var(--surface); border: 1px solid var(--line); }
+  .tile, .inks { --tile-pop: var(--action); --tile-line: #6d7c92; --tile-lit: #f5f8fd; --tile-shade: #d3dff0; }
+  .dark :is(.tile, .inks) { --tile-line: #8794a6; --tile-lit: #37424f; --tile-shade: #232a33; }
   @media (hover: hover) { .tile:hover { translate: 0 -4px; box-shadow: 0 24px 40px -30px rgb(10 20 40 / 0.35); } }
   @media (prefers-reduced-motion: reduce) { .tile:hover { translate: none; } }
 

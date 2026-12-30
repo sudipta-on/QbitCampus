@@ -81,8 +81,11 @@ await writeFile(new URL(".well-known/security.txt", dist), `Contact: ${site.addr
 const headers = JSON.parse(await readFile(new URL("../server/headers.json", import.meta.url), "utf8"));
 await writeFile(new URL("_headers", dist), `/*\n${Object.entries(headers).map(([k, v]) => `  ${k}: ${v}`).join("\n")}\n${base}assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
 const assets = (await readdir(new URL("assets/", dist))).map((name) => `assets/${name}`);
+const listed = JSON.parse(await readFile(new URL("../src/content/courses.json", import.meta.url), "utf8")).map((c) => c.notebookFile.replace(/^.*\/|\.ipynb$/g, ""));
+const notebooks = inNotebooks.filter((name) => listed.includes(name.replace(/(\.quiz\.json|\.ipynb)$/, ""))).map((name) => `notebooks/${name}`);
+const kept = [...site.PAGES.map((p) => (p.path === "/" ? "" : `${p.path.slice(1)}/`)), ...notebooks];
 const worker = await readFile(new URL("sw.js", import.meta.url), "utf8");
-await writeFile(new URL("sw.js", dist), worker.replace("new Set(__FILES__)", () => `new Set(${JSON.stringify(assets)})`));
+await writeFile(new URL("sw.js", dist), worker.replace("new Set(__FILES__)", () => `new Set(${JSON.stringify(assets)})`).replace("= __PAGES__", () => `= ${JSON.stringify(kept)}`));
 await rm(server, { recursive: true });
 console.log(`Wrote ${site.PAGES.length} pages, 404.html, sitemap.xml, robots.txt, llms.txt, security.txt, _headers and sw.js`);
 if (new URL(site.SITE).hostname === "localhost") console.log("Addresses in this build point to localhost. To publish it, build with SITE_URL set to the site's address.");

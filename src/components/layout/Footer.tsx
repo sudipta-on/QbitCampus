@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { FaGithub, FaLinkedin } from "react-icons/fa";
 import { Brand } from "../common/Logo";
+import Install from "../common/Install";
 import ThemePicker from "../common/ThemePicker";
+import { inApp } from "../../lib/app";
 import { LEGAL } from "../../content/legal";
 
 const EXPLORE = [
@@ -36,10 +38,14 @@ export default function Footer() {
                     <div className="max-md:col-span-2">
                         <Brand className="inline-flex" />
                         <p className="mt-2 max-w-64 text-base text-muted">Learn quantum computing by building it. Free and open source.</p>
+                        <Install className="btn btn-quiet mt-5" />
                     </div>
-                    <Column title="Explore">
-                        {EXPLORE.map((l) => <li key={l.to}><Link to={l.to} className={link}>{l.label}</Link></li>)}
-                    </Column>
+                    {/* The installed app already has these as tabs */}
+                    {!inApp && (
+                        <Column title="Explore">
+                            {EXPLORE.map((l) => <li key={l.to}><Link to={l.to} className={link}>{l.label}</Link></li>)}
+                        </Column>
+                    )}
                     <Column title="Contact">
                         <li><Link to="/about#contact" className={link}>Contact us</Link></li>
                         {PROFILES.map(({ href, label, icon: Icon }) => (

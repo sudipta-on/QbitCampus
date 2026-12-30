@@ -55,7 +55,7 @@ function SavedData() {
                         <button onClick={erase} className="btn bg-danger text-white dark:text-bg">Erase everything</button>
                         <button onClick={() => setAsking(false)} className="btn btn-quiet">Keep it</button>
                     </>
-                ) : keys.length ? <button onClick={() => setAsking(true)} className="btn btn-quiet">Erase saved data</button> : <p className="text-muted">{done ? "Erased. Nothing is saved now. Copies of files are kept again when you next load a page." : "Nothing is saved in this browser."}</p>}
+                ) : keys.length ? <button onClick={() => setAsking(true)} className="btn btn-quiet">Erase saved data</button> : <p className="text-muted">{done ? "Erased. Nothing is saved now. Copies of files are kept again when you next load a page." : "Nothing is saved on this device."}</p>}
             </div>
         </section>
     );

@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useReducedMotion } from "framer-motion";
+import { HOME } from "../../lib/app";
 import { replaySplash } from "../../lib/splash";
 
 /**
@@ -42,7 +43,7 @@ export function Brand({ className = "", compact = false }: { className?: string;
         svg.style.setProperty("--lean", `${(x * reach).toFixed(2)}px ${(y * reach).toFixed(2)}px`);
     };
 
-    // Like opening the app again: home, at the top, starting from the icon
+    // Like opening the app again: the first page, at the top, starting from the icon
     const restart = (e: React.MouseEvent) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // opening another tab
         const box = link.current!.querySelector(".logo")!.getBoundingClientRect();
@@ -52,12 +53,12 @@ export function Brand({ className = "", compact = false }: { className?: string;
 
     return (
         <Link
-            ref={link} to="/" aria-label="QbitCampus home" onClick={restart} onPointerMove={lean}
+            ref={link} to={HOME} aria-label="QbitCampus home" onClick={restart} onPointerMove={lean}
             onPointerLeave={() => link.current?.querySelector<SVGSVGElement>(".logo")?.style.removeProperty("--lean")}
             className={`brand min-h-11 items-center gap-2.5 ${className}`}
         >
             <Logo size={compact ? 32 : 36} />
-            {!compact && <span className="font-display text-xl font-medium tracking-tight"><b className="font-bold">Qbit</b>Campus</span>}
+            {!compact && <span className="font-display text-xl tracking-tight"><b className="font-bold">Qbit</b>Campus</span>}
         </Link>
     );
 }

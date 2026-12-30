@@ -55,9 +55,9 @@ export function PlaygroundSkeleton() {
         <Page label="Loading playground" className="page py-8 md:py-14">
             <Skeleton className="h-11 w-56" />
             <Skeleton className="mt-5 h-5 w-full max-w-md" />
-            <div className="mt-10 grid gap-5 md:grid-cols-6">
-                {[0, 1].map((i) => <Skeleton key={i} className="h-96 rounded-3xl md:col-span-3" />)}
-                {[2, 3, 4].map((i) => <Skeleton key={i} className="h-72 rounded-3xl md:col-span-2" />)}
+            <div className="mt-10 grid gap-4 md:grid-cols-2 md:gap-6">
+                {[0, 1].map((i) => <Skeleton key={i} className="h-84 rounded-3xl md:h-104 lg:h-119" />)}
+                <Skeleton className="h-84 rounded-3xl md:col-span-2 md:h-80 lg:h-96" />
             </div>
         </Page>
     );

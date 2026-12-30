@@ -3,9 +3,11 @@ import CircuitLab from "../components/circuit/CircuitLab";
 import ChipMap from "../components/home/ChipMap";
 import CourseFan from "../components/home/CourseFan";
 import Descent from "../components/home/Descent";
+import Pocket from "../components/home/Pocket";
 import ToTop from "../components/common/ToTop";
 import ToolGrid from "../components/home/ToolGrid";
 import TwoSlits from "../components/home/TwoSlits";
+import { OFFER_APP } from "../lib/app";
 
 export default function Home() {
     return (
@@ -49,6 +51,8 @@ export default function Home() {
                     <ChipMap />
                 </div>
             </section>
+
+            {OFFER_APP && <Pocket />}
 
             <ToTop />
             <section className="page py-20 text-center md:py-32">

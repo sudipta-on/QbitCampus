@@ -4,6 +4,7 @@ import { ArrowLeft, Info } from "lucide-react";
 import { Brand } from "../common/Logo";
 import Slide from "../common/Slide";
 import ThemeSwitch from "../common/ThemeSwitch";
+import { inApp } from "../../lib/app";
 import { courses } from "../../lib/courses";
 import { NAV } from "./nav";
 import Report from "./Report";
@@ -46,11 +47,15 @@ export default function Navbar() {
                 </Slide>
 
                 <div className="flex shrink-0 items-center justify-self-end min-[56rem]:gap-2 md:-mr-1.5">
-                    <Link to="/about" className="icon-btn md:hidden" aria-label="About QbitCampus">
-                        <Info size={21} />
-                    </Link>
+                    {!inApp && (
+                        <Link to="/about" className="icon-btn md:hidden" aria-label="About QbitCampus">
+                            <Info size={21} />
+                        </Link>
+                    )}
                     <Report />
-                    <ThemeSwitch />
+                    {/* The narrowest phones have room for the icon only */}
+                    <span className="min-[23rem]:hidden [&>button]:size-11"><ThemeSwitch compact /></span>
+                    <span className="max-[23rem]:hidden"><ThemeSwitch /></span>
                 </div>
             </div>
         </header>

@@ -1,6 +1,6 @@
+import { inApp } from "../../lib/app";
 import { BookOpen, CircuitBoard, FlaskConical, Cpu, House, Info } from "lucide-react";
 
-// Phones show the first five as tabs; About moves to the top bar there
 export const NAV = [
     { name: "Home", path: "/", icon: House },
     { name: "Courses", path: "/courses", icon: BookOpen },
@@ -9,3 +9,6 @@ export const NAV = [
     { name: "Composer", path: "/composer", icon: CircuitBoard },
     { name: "About", path: "/about", icon: Info },
 ];
+
+/** The tabs on a phone. In the browser About is in the top bar instead; the installed app has no landing page, so it fits here */
+export const TABS = inApp ? NAV.slice(1) : NAV.slice(0, 5);

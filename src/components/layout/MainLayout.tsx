@@ -4,6 +4,7 @@ import Navbar from "./Navbar";
 import TabBar from "./TabBar";
 import Footer from "./Footer";
 import { NAV } from "./nav";
+import { inApp } from "../../lib/app";
 import { lastPage } from "../../lib/lastPage";
 
 export default function MainLayout() {
@@ -17,7 +18,7 @@ export default function MainLayout() {
     }, [pathname, navigation]);
 
     useEffect(() => {
-        Object.assign(lastPage, { path: pathname, name: NAV.find((n) => n.path === pathname)?.name ?? (reading ? "Course" : "Home") });
+        Object.assign(lastPage, { path: pathname, name: NAV.find((n) => n.path === pathname)?.name ?? (reading ? "Course" : inApp ? "Courses" : "Home") });
     }, [pathname, reading]);
 
     return (
