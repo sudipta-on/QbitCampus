@@ -40,12 +40,12 @@ function Phone() {
     );
 }
 
-export default function Pocket() {
+export default function Pocket({ className }: { className: string }) {
     const way = useInstall();
     return (
-        <section aria-labelledby="pocket" className="page grid items-center gap-10 py-16 md:grid-cols-[1.1fr_1fr] md:gap-16 md:py-24">
+        <section aria-labelledby="app" className={`grid items-center gap-10 md:grid-cols-[1.1fr_1fr] md:gap-16 ${className}`}>
             <div>
-                <h2 id="pocket" className="text-3xl md:text-5xl">Keep it on your phone</h2>
+                <h2 id="app" className="text-3xl md:text-5xl">Keep it on your phone</h2>
                 <p className="mt-4 max-w-md text-lg text-muted">
                     Install QbitCampus and it opens from its own icon, straight to your courses, without the browser around it. The courses and tools work offline too.
                 </p>

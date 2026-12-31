@@ -2,10 +2,13 @@ import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import GoArrow from "../components/common/GoArrow";
 import { FaGithub, FaGlobe, FaLinkedin } from "react-icons/fa";
+import AppInfo from "../components/about/AppInfo";
 import Contact from "../components/about/Contact";
 import Free from "../components/about/Free";
 import Packet from "../components/about/Packet";
 import ThreeWays from "../components/about/ThreeWays";
+import Pocket from "../components/home/Pocket";
+import { inApp } from "../lib/app";
 
 const LINKS = [
     { name: "LinkedIn", note: "For private messages", href: "https://www.linkedin.com/in/sudipta-majumder/", icon: FaLinkedin },
@@ -32,6 +35,7 @@ export default function About() {
 
             <ThreeWays />
             <Free />
+            {!inApp && <Pocket className="mt-16 overflow-hidden rounded-3xl border bg-surface px-5 py-10 md:mt-28 md:px-12 md:py-14" />}
 
             {/* The maker and the form are one panel, so it is clear who the message goes to */}
             <section id="contact" className="mt-16 scroll-mt-24 overflow-hidden rounded-3xl border bg-surface md:mt-28">
@@ -56,6 +60,7 @@ export default function About() {
                 </div>
                 <Contact />
             </section>
+            {inApp && <AppInfo />}
         </div>
     );
 }

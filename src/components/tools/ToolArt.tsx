@@ -24,6 +24,14 @@ const ART: Record<string, React.ReactNode> = {
             <circle className="art-photon" cx="10" cy="22" r="4.5" fill="var(--excited)" stroke="var(--surface)" strokeWidth="1.5" />
         </>
     ),
+    "/playground/shor": (
+        <>
+            <path className="art-shackle" d="M38 28V18a10 10 0 0 1 20 0v10" stroke="var(--ink)" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="48" cy="38" r="19" fill="var(--surface)" stroke="var(--wire)" strokeWidth="1.5" />
+            <path d="M52 24L59 28 60 43 38 48Z" stroke="var(--action)" strokeWidth="2" strokeLinejoin="round" />
+            {[[52, 24], [59, 28], [60, 43], [38, 48]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="3" fill="var(--action)" />)}
+        </>
+    ),
 };
 
 export default function ToolArt({ path, className = "" }: { path: string; className?: string }) {

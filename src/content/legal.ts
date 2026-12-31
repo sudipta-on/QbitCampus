@@ -1,3 +1,4 @@
+import { isShown } from "../lib/catalogue";
 /** The site's policies. Keep these in step with what the site really stores and loads. */
 export interface Policy {
     path: string;
@@ -85,6 +86,7 @@ export const STORED = [
     { key: "qbitcampus-contents", what: "Whether a course’s contents are open or closed", when: "When you open or close them" },
     { key: "qbitcampus-bb84-look", what: "Whether the BB84 bench is in 2D or 3D", when: "When you open BB84" },
     { key: "qbitcampus-qft-look", what: "Whether the Fourier transform’s arrows are in 2D or 3D", when: "When you open the Fourier transform" },
+    ...(isShown("/playground/shor") ? [{ key: "qbitcampus-shor-best", what: "Your fewest quantum runs for each lock", when: "When you open a lock" }] : []),
     { key: "qbitcampus-contact-sent", what: "When you last sent us a message, so that a program can’t send hundreds", when: "When you send a message" },
     { key: "qbitcampus-tools-used", what: "How often you’ve opened each tool, to list your favourites first", when: "When you open a tool" },
     { key: "quantumverse-progress", what: "How far you’ve read in each course", when: "When you read a course" },

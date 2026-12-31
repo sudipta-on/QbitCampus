@@ -52,7 +52,7 @@ export default function Home() {
                 </div>
             </section>
 
-            {OFFER_APP && <Pocket />}
+            {OFFER_APP && <Pocket className="page py-16 md:py-24" />}
 
             <ToTop />
             <section className="page py-20 text-center md:py-32">

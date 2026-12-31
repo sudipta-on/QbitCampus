@@ -3,6 +3,7 @@ import { animate, useReducedMotion } from "framer-motion";
 import { AudioLines, Copy, Download, Gauge, Grid2x2, ImageDown, LayoutDashboard, Maximize2, Minimize2, Redo2, Sigma, Rotate3d, RotateCcw, Signpost, SlidersHorizontal, Undo2 } from "lucide-react";
 import Ket from "../../components/common/Ket";
 import Menu from "../../components/common/Menu";
+import Root from "../../components/common/Root";
 import Slide from "../../components/common/Slide";
 import ThemeSwitch from "../../components/common/ThemeSwitch";
 import { useTheme } from "../../components/common/ThemeProvider";
@@ -103,7 +104,8 @@ function Written({ qubit }: { qubit: Qubit }) {
 }
 /** Half turns first, then the phase gates, each beside the one that undoes it. √X sits above √X† */
 const PAD = ["H", "X", "Y", "Z", "√X", "S", "S†", "T", "T†", "√X†"];
-// The colours gates have in the composer, as a tint rather than a solid block
+const sign = (id: string) => (id.startsWith("√X") ? <><Root dagger={id.endsWith("†")} className="mx-auto h-6" /><span className="sr-only">{id}</span></> : id);
+// The kinds of gate, as a tint rather than a solid block
 const [MIX, FLIP, PHASE] = ["bg-action/12 text-action hover:bg-action/20 dark:bg-ink/7 dark:hover:bg-action/20", "bg-ink/9 text-ink hover:bg-ink/15 dark:bg-ink/7 dark:hover:bg-ink/12", "bg-phase/12 text-phase hover:bg-phase/20 dark:bg-ink/7 dark:hover:bg-phase/20"];
 const TINT: Record<string, string> = { H: MIX, X: FLIP, Y: FLIP, "√X": MIX, "√X†": MIX };
 const MATRIX: Record<string, GateId> = { H: "H", X: "X", Y: "Y", Z: "Z", S: "S", "S†": "SDG", T: "T", "T†": "TDG", "√X": "SX", "√X†": "SXDG" };
@@ -301,7 +303,7 @@ export default function BlochSphereTool() {
             <>
                 <div className="grid grid-cols-5 gap-1.5 min-[960px]:gap-2">
                     {PAD.map((id) => (
-                        <button key={id} onClick={() => gate(id)} title={GATES[id].name} aria-label={`${GATES[id].name} gate`} className={`h-11 rounded-lg font-display text-lg font-semibold transition-[scale,background-color] duration-150 active:scale-92 ${TINT[id] ?? PHASE}`}>{id}</button>
+                        <button key={id} onClick={() => gate(id)} title={GATES[id].name} aria-label={`${GATES[id].name} gate`} className={`h-11 rounded-lg font-display text-lg font-semibold transition-[scale,background-color] duration-150 active:scale-92 ${TINT[id] ?? PHASE}`}>{sign(id)}</button>
                     ))}
                 </div>
                 <p aria-live="polite" className="mt-2.5 min-h-12 text-base leading-6 text-muted min-[960px]:mt-4">
@@ -460,7 +462,7 @@ export default function BlochSphereTool() {
                     <div className={`flex shrink-0 items-center gap-1 bg-sunken px-2 py-1.5 ${lit("steps")} ${tour && !lit("steps") ? SPARE : ""}`}>
                         <div ref={strip} className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="group" aria-label="What happened to the qubit">
                             <button onClick={() => goTo(0)} aria-pressed={at === 0} aria-label={`Start, ket ${STARTS[start].says}`} className={chip(at === 0, true)}><Ket>{STARTS[start].label}</Ket></button>
-                            {steps.map((s, i) => <button key={i} onClick={() => goTo(i + 1)} aria-pressed={at === i + 1} title="Go back to here" className={chip(at === i + 1, i < at)}>{s.label}</button>)}
+                            {steps.map((s, i) => <button key={i} onClick={() => goTo(i + 1)} aria-pressed={at === i + 1} title="Go back to here" className={chip(at === i + 1, i < at)}>{sign(s.label)}</button>)}
                         </div>
                         <button className={button} aria-label="Undo" title="Undo" disabled={!at} onClick={() => goTo(at - 1)}><Undo2 size={19} /></button>
                         <button className={button} aria-label="Redo" title="Redo" disabled={at === steps.length} onClick={() => goTo(at + 1)}><Redo2 size={19} /></button>

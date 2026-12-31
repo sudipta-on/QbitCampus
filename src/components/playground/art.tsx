@@ -124,3 +124,27 @@ export function QftArt({ active }: { active: boolean }) {
         </svg>
     );
 }
+
+/** The powers of 2 step round a clock of 15 and come back after four, and the lock opens. */
+export function ShorArt({ active }: { active: boolean }) {
+    const t = useGlide(active, 1.8);
+    const [cx, cy, r] = [138, 150, 98];
+    const spot = (k: number) => { const a = (k / 15) * 2 * Math.PI; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+    const hops = [1, 2, 4, 8, 1];
+    const gone = t * 4.6;
+    const open = Math.max(0, Math.min(1, (t - 0.82) / 0.18));
+    return (
+        <svg viewBox="0 0 400 300" className="h-full w-full" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx={cx} cy={cy} r={r} fill="var(--tile-lit)" stroke="var(--tile-line)" strokeWidth="2" />
+            {hops.slice(1).map((to, i) => {
+                const [[x1, y1], [x2, y2]] = [spot(hops[i]), spot(to)];
+                const share = Math.max(0, Math.min(1, gone - i));
+                return share > 0 && <path key={i} d={`M${x1} ${y1}L${x1 + (x2 - x1) * share} ${y1 + (y2 - y1) * share}`} stroke="var(--tile-pop)" strokeWidth="4" />;
+            })}
+            {steps(14).map((_, k) => { const [x, y] = spot(k); const on = hops.includes(k); return <circle key={k} cx={x} cy={y} r={on ? 10 : 5} fill={on ? "var(--tile-pop)" : "var(--tile-line)"} stroke="var(--surface)" strokeWidth="2" />; })}
+            <g stroke="var(--ink)" strokeWidth="9"><path d="M287 142v-26a28 28 0 0 1 56 0v26" transform={`translate(0 ${-16 * open}) rotate(${24 * open} 343 142)`} /></g>
+            <rect x="268" y="140" width="94" height="76" rx="12" fill="var(--tile-pop)" />
+            <text x="315" y="188" textAnchor="middle" fontSize="30" fontWeight="600" fill="var(--on-action)" className="font-display">{open > 0.5 ? "3×5" : "15"}</text>
+        </svg>
+    );
+}

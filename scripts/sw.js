@@ -7,7 +7,7 @@ const BUILT = new Set(__FILES__); // this build's assets; their names change whe
 const PAGES = __PAGES__; // pages and notebooks, which keep their names
 const root = new URL(self.registration.scope).pathname;
 
-// A new version takes over once every tab with the old one is closed, then clears what the old one left
+// A new version takes over once every tab with the old one is closed, or when someone presses Update, then clears what the old one left
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
     const store = await caches.open(STORE);
     for (const request of await store.keys()) {
@@ -26,6 +26,7 @@ const kept = (request) => caches.open(STORE).then((s) => s.match(request, { igno
 // The installed app asks for everything at once, so all of it opens without a connection. A few at a time, to leave
 // room for what is on screen. Files that never change are fetched once, the rest again in case they are newer
 self.addEventListener("message", (event) => {
+    if (event.data === "take-over") self.skipWaiting(); // someone pressed Update
     if (event.data !== "keep-all") return;
     const wanted = [...BUILT].filter((name) => !/cyrillic|vietnamese/.test(name)).concat(PAGES);
     const next = async () => {

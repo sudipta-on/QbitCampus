@@ -1,11 +1,13 @@
-import { Atom, AudioWaveform, KeyRound } from "lucide-react";
+import { Atom, AudioWaveform, KeyRound, LockOpen } from "lucide-react";
+import { isShown } from "./catalogue";
 
 /** The playground’s tools, in the order they are listed. The composer stands on its own */
 export const TOOLS = [
     { path: "/playground/bloch-sphere", name: "Bloch sphere", text: "Turn a single qubit in 3D", icon: Atom },
     { path: "/playground/bb84", name: "BB84", text: "Share a key with photons", icon: KeyRound },
     { path: "/playground/qft", name: "Fourier transform", text: "Find the rhythm in a wave", icon: AudioWaveform },
-];
+    { path: "/playground/shor", name: "Break a key (Shor)", text: "Open a lock made of primes", icon: LockOpen },
+].filter((t) => isShown(t.path));
 
 const USED = "qbitcampus-tools-used";
 /** How often each tool was opened in this browser */

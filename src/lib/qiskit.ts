@@ -1,6 +1,6 @@
 import {
-    arrange, canControl, canPower, encode, GATES, MAX_BITS, MAX_OPS, MAX_QUBITS, nameProblem, spans, total,
-    type Doc, type GateId, type Op, type Reg,
+    arrange, canControl, canPower, canWhen, encode, GATES, MAX_BITS, MAX_OPS, MAX_QUBITS, nameProblem, spans, total,
+    type Doc, type GateId, type Op, type Reg, type When,
 } from "./composer";
 import { CLOCK_LINE, formulaOf, MOMENT } from "./power";
 
@@ -22,13 +22,14 @@ export interface Reading {
 
 /* ------------------------------------------------------------ What it knows */
 /** Method: gate, controls, then its arguments in Qiskit's order */
-const angles = { P: ["theta"], RX: ["theta"], RY: ["theta"], RZ: ["phi"], RXX: ["theta"], RZZ: ["theta"], U: ["theta", "phi", "lam"] } as Partial<Record<GateId, string[]>>;
+const angles = { P: ["theta"], RX: ["theta"], RY: ["theta"], RZ: ["phi"], RXX: ["theta"], RYY: ["theta"], RZZ: ["theta"], RZX: ["theta"], U: ["theta", "phi", "lam"] } as Partial<Record<GateId, string[]>>;
 const METHODS: Record<string, [GateId, number, string[]]> = {};
 for (const [name, gate] of Object.entries({ id: "ID", h: "H", x: "X", y: "Y", z: "Z", s: "S", sdg: "SDG", t: "T", tdg: "TDG", sx: "SX", sxdg: "SXDG", p: "P", rx: "RX", ry: "RY", rz: "RZ", u: "U" } as Record<string, GateId>)) METHODS[name] = [gate, 0, [...(angles[gate] ?? []), "qubit"]];
 for (const [name, gate] of Object.entries({ cx: "X", cy: "Y", cz: "Z", ch: "H", cs: "S", csdg: "SDG", csx: "SX", cp: "P", crx: "RX", cry: "RY", crz: "RZ" } as Record<string, GateId>)) METHODS[name] = [gate, 1, [...(angles[gate] ? ["theta"] : []), "control_qubit", "target_qubit"]];
 Object.assign(METHODS, {
     ccx: ["X", 2, ["control_qubit1", "control_qubit2", "target_qubit"]], ccz: ["Z", 2, ["control_qubit1", "control_qubit2", "target_qubit"]],
     swap: ["SWAP", 0, ["qubit1", "qubit2"]], cswap: ["SWAP", 1, ["control_qubit", "target_qubit1", "target_qubit2"]],
+    iswap: ["ISWAP", 0, ["qubit1", "qubit2"]], ryy: ["RYY", 0, ["theta", "qubit1", "qubit2"]], rzx: ["RZX", 0, ["theta", "qubit1", "qubit2"]],
     rxx: ["RXX", 0, ["theta", "qubit1", "qubit2"]], rzz: ["RZZ", 0, ["theta", "qubit1", "qubit2"]],
 });
 const MANY: Record<string, [GateId, string[]]> = { mcx: ["X", ["control_qubits", "target_qubit"]], mcp: ["P", ["lam", "control_qubits", "target_qubit"]], mcrx: ["RX", ["theta", "q_controls", "q_target"]], mcry: ["RY", ["theta", "q_controls", "q_target"]], mcrz: ["RZ", ["lam", "q_controls", "q_target"]] };
@@ -36,7 +37,7 @@ const GONE: Record<string, string> = { cnot: "cx", toffoli: "ccx", fredkin: "csw
 /** Gates from qiskit.circuit.library: gate, controls */
 const LIBRARY: Record<string, [GateId, number]> = {
     IGate: ["ID", 0], HGate: ["H", 0], XGate: ["X", 0], YGate: ["Y", 0], ZGate: ["Z", 0], SGate: ["S", 0], SdgGate: ["SDG", 0], TGate: ["T", 0], TdgGate: ["TDG", 0], SXGate: ["SX", 0], SXdgGate: ["SXDG", 0],
-    PhaseGate: ["P", 0], RXGate: ["RX", 0], RYGate: ["RY", 0], RZGate: ["RZ", 0], UGate: ["U", 0], SwapGate: ["SWAP", 0], RXXGate: ["RXX", 0], RZZGate: ["RZZ", 0],
+    PhaseGate: ["P", 0], RXGate: ["RX", 0], RYGate: ["RY", 0], RZGate: ["RZ", 0], UGate: ["U", 0], SwapGate: ["SWAP", 0], RXXGate: ["RXX", 0], RYYGate: ["RYY", 0], RZXGate: ["RZX", 0], iSwapGate: ["ISWAP", 0], RZZGate: ["RZZ", 0],
     CXGate: ["X", 1], CYGate: ["Y", 1], CZGate: ["Z", 1], CHGate: ["H", 1], CSGate: ["S", 1], CSdgGate: ["SDG", 1], CSXGate: ["SX", 1], CPhaseGate: ["P", 1], CRXGate: ["RX", 1], CRYGate: ["RY", 1], CRZGate: ["RZ", 1], CCXGate: ["X", 2], CCZGate: ["Z", 2], CSwapGate: ["SWAP", 1],
 };
 const BACK: Partial<Record<GateId, GateId>> = { S: "SDG", SDG: "S", T: "TDG", TDG: "T", SX: "SXDG", SXDG: "SX" };
@@ -54,8 +55,9 @@ const MOST_STEPS = 3000;
 type Wire = { is: "wire"; quantum: boolean; reg: Held; at: number };
 type Held = { is: "reg"; quantum: boolean; name: string; size: number };
 type Made = { is: "gate"; gate: GateId; controls: number; params: number[] };
+type Else = { is: "else"; when: When };
 type Simple = "circuit" | "elsewhere";
-type Val = number | string | boolean | null | Val[] | Wire | Held | Made | { is: Simple } | { is: "maths" } | { is: "call"; run: (args: Val[], named: Record<string, Val>) => Val };
+type Val = number | string | boolean | null | Val[] | Wire | Held | Made | Else | { is: Simple } | { is: "maths" } | { is: "call"; run: (args: Val[], named: Record<string, Val>) => Val };
 const ELSEWHERE = { is: "elsewhere" } as const;
 const CIRCUIT = { is: "circuit" } as const;
 const isA = <K extends string>(v: Val, kind: K): v is Extract<Val, { is: K }> => typeof v === "object" && v !== null && !Array.isArray(v) && v.is === kind;
@@ -371,11 +373,12 @@ export function readQiskit(text: string, origin: Origin): Reading {
         if (i >= most || i < -most) fail(`There is no ${what} ${i}. ${most === 1 ? "The only one is 0" : `They run from 0 to ${most - 1}`}`);
         return [i < 0 ? most + i : i];
     };
-    let now: { line: number; box?: number } = { line: 0 };
+    let now: { line: number; box?: number; when?: When } = { line: 0 };
     const push = (op: Omit<Op, "id">) => {
         if (ops.length >= MAX_OPS) fail(`The composer holds ${MAX_OPS} gates at most`);
         if (new Set(op.wires).size !== op.wires.length) fail("A gate can’t use the same qubit twice");
-        ops.push({ ...op, box: now.box, line: now.line });
+        if (now.when && !canWhen(op.gate)) fail(`The composer can’t put ${GATES[op.gate].name.toLowerCase()} inside an “if”`);
+        ops.push({ ...op, box: now.box, when: now.when, line: now.line });
     };
     const allOnes = (state: Val | undefined, n: number) => {
         if (state === undefined || state === null || state === 2 ** n - 1 || state === "1".repeat(n)) return;
@@ -429,7 +432,7 @@ export function readQiskit(text: string, origin: Origin): Reading {
     };
 
     function member(x: Val, name: string): Val {
-        if (isA(x, "elsewhere")) return x;
+        if (isA(x, "elsewhere")) return name === "c_if" ? fail("Qiskit no longer has c_if. Write “with qc.if_test((qc.clbits[0], 1)):” and indent the gate below it") : x;
         if (isA(x, "maths")) {
             if (name === "linspace") return call(([a, b, n = 50]) => { const k = number(n); return k > 0 && k <= 500 ? Array.from({ length: k }, (_, i) => number(a) + (k === 1 ? 0 : ((number(b) - number(a)) * i) / (k - 1))) : fail("The composer can’t follow this"); });
             if (name === "arange") return call(range);
@@ -445,7 +448,7 @@ export function readQiskit(text: string, origin: Origin): Reading {
                 allOnes(given.ctrl_state ?? args[2], n);
                 return canControl(x.gate) ? { ...x, controls: x.controls + n } : fail(`${GATES[x.gate].name} can’t take a control`);
             });
-            if (name === "inverse") return call(() => ({ ...x, gate: BACK[x.gate] ?? x.gate, params: x.gate === "U" ? [-x.params[0], -x.params[2], -x.params[1]] : x.params.map((p) => -p) }));
+            if (name === "inverse") return x.gate === "ISWAP" ? fail("The composer has no gate for the inverse of iSwap") : call(() => ({ ...x, gate: BACK[x.gate] ?? x.gate, params: x.gate === "U" ? [-x.params[0], -x.params[2], -x.params[1]] : x.params.map((p) => -p) }));
             return fail(`A gate has no “${name}” here`);
         }
         if (Array.isArray(x) && name === "append") return call(([v = null]) => { x.push(v); return ELSEWHERE; });
@@ -512,7 +515,7 @@ export function readQiskit(text: string, origin: Origin): Reading {
                 return ELSEWHERE;
             });
             case "add_register": return call((args) => { args.forEach((a) => (isA(a, "reg") ? join(a) : fail("add_register needs a register"))); same = false; return ELSEWHERE; });
-            default: return fail(Object.hasOwn(GONE, name) ? `Qiskit calls this ${GONE[name]} now` : name === "box" ? "Write a box as “with” and a colon, then its gates indented below" : `The composer has no “${name}”`);
+            default: return fail(Object.hasOwn(GONE, name) ? `Qiskit calls this ${GONE[name]} now` : name === "box" || name === "if_test" ? `Write ${name} as “with” and a colon, then its gates indented below` : `The composer has no “${name}”`);
         }
     }
     let readLine = { line: 0, add: true };
@@ -568,6 +571,22 @@ export function readQiskit(text: string, origin: Origin): Reading {
         if (inline.trim()) return split(inline, ";").filter((t) => t.trim()).map((t) => ({ text: t.trim(), from: s.from, to: s.to, indent: s.indent + 4, body: [] }));
         return s.body.length ? s.body : fail(`“${header}” needs indented lines below it`);
     };
+    /** What (qc.clbits[0], 1) or (c, 3) waits for */
+    const condition = (text: string): When => {
+        const [what, right, ...more] = list(list(evaluate(`[${text}]`))[0] ?? null);
+        if (more.length || right === undefined) fail("if_test takes a pair: a classical bit or register, and its value");
+        const value = number(right);
+        const reg = isA(what, "reg") && what.size > 1 ? what : null;
+        const [at] = wires(what, false);
+        const size = reg?.size ?? 1;
+        if (!Number.isInteger(value) || value < 0 || value >= 2 ** size) fail(`This never holds, because ${reg ? "the register" : "a bit"} runs from 0 to ${2 ** size - 1}`);
+        return reg ? { on: "reg", at: regs.filter((r) => !r.quantum).indexOf(reg), value } : { on: "bit", at, value };
+    };
+    const inWhen = (when: When, line: number, work: () => void) => {
+        if (now.when) fail("The composer can’t put one “if” inside another");
+        now = { ...now, when };
+        try { work(); } finally { now = { ...now, line, when: undefined }; }
+    };
     const perform = (all: Statement[]) => {
         for (const s of all) {
             const end = lastLine(s);
@@ -585,9 +604,28 @@ export function readQiskit(text: string, origin: Origin): Reading {
             }
             if (/^with\b/.test(s.text)) {
                 attempt(s, end, () => {
+                    const test = /^with\s+(\w+)\.if_test\s*\((.*)\)(?:\s+as\s+(\w+))?$/.exec(head[0].trim());
+                    const other = /^with\s+(\w+)$/.exec(head[0].trim());
+                    const otherwise = other && scope.get(other[1]);
+                    if (test && isA(scope.get(test[1]) ?? null, "circuit")) {
+                        if (head.length < 2) fail("This “if_test” is missing its colon");
+                        const when = condition(test[2]);
+                        const inside = block(s, "with", head.slice(1).join(":"));
+                        if (test[3]) scope.set(test[3], { is: "else", when });
+                        inWhen(when, s.from, () => perform(inside));
+                        return;
+                    }
+                    if (otherwise && isA(otherwise, "else")) {
+                        const { when } = otherwise;
+                        if (when.on === "reg") fail("The composer can’t show “else” for a whole register");
+                        const inside = block(s, "with", head.slice(1).join(":"));
+                        inWhen({ ...when, value: 1 - when.value }, s.from, () => perform(inside));
+                        return;
+                    }
                     const inner = /^with\s+(\w+)\.box\s*\((.*)\)$/.exec(head[0].trim());
                     if (!inner || !isA(scope.get(inner[1]) ?? null, "circuit")) fail(`The composer can’t show this “with” block`);
                     if (head.length < 2) fail("This box is missing its colon");
+                    if (now.when) fail("A box can’t go inside an “if” here");
                     if (now.box !== undefined) fail("A box can’t go inside another box here");
                     const label = /\blabel\s*=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/.exec(inner![2])?.[1];
                     const inside = block(s, "with", head.slice(1).join(":"));
@@ -690,13 +728,13 @@ const count = (n: number, what: string) => `${n || "no"} ${n === 1 ? what : `${w
 function angleIn(line: string): string {
     const [, method, inside] = /^\w+\.(\w+)\((.*)\)$/.exec(line) ?? [];
     if (method === "append") {
-        const from = /^(?:P|Phase|CPhase|C?R[XYZ]|RXX|RZZ)?Gate\(/.exec(inside)?.[0].length;
+        const from = /^(?:P|Phase|CPhase|C?R[XYZ]|RXX|RYY|RZZ|RZX)?Gate\(/.exec(inside)?.[0].length;
         if (!from) return "";
         let end = from;
         while (end < inside.length && open(inside.slice(from, end + 1)) >= 0) end++;
         return inside.slice(from, end);
     }
-    return ["p", "cp", "mcp", "rx", "ry", "rz", "crx", "cry", "crz", "mcrx", "mcry", "mcrz", "rxx", "rzz"].includes(method) ? split(inside, ",")[0].trim() : "";
+    return ["p", "cp", "mcp", "rx", "ry", "rz", "crx", "cry", "crz", "mcrx", "mcry", "mcrz", "rxx", "ryy", "rzz", "rzx"].includes(method) ? split(inside, ",")[0].trim() : "";
 }
 /** The part of the code that declares the circuit, without spacing */
 function headOf(lines: string[]): string | null {
@@ -718,7 +756,7 @@ function settleDown(origin: Origin, lines: string[], fresh: (Omit<Op, "id"> & { 
     for (const l of origin.lines) if (l.op !== undefined) written.set(l.text.trim(), [...(written.get(l.text.trim()) ?? []), l.op]);
     const perLine = lines.map((_, i) => fresh.filter((o) => o.line === i));
     const near = (a: number[] = [], b: number[] = []) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-7);
-    const matches = (o: Omit<Op, "id">, was: Op) => o.gate === was.gate && (o.controls ?? 0) === (was.controls ?? 0) && o.wires.join() === was.wires.join() && near(o.params, was.params)
+    const matches = (o: Omit<Op, "id">, was: Op) => o.gate === was.gate && (o.controls ?? 0) === (was.controls ?? 0) && o.wires.join() === was.wires.join() && JSON.stringify(o.when ?? 0) === JSON.stringify(before.find((b) => b.id === was.id)?.when ?? 0) && near(o.params, was.params)
         && (o.gate !== "M" || (o.bit === (before.find((b) => b.id === was.id)?.bit ?? was.bit)));
 
     // First the lines left alone, then those changed in place
@@ -753,7 +791,7 @@ function settleDown(origin: Origin, lines: string[], fresh: (Omit<Op, "id"> & { 
         if (was) {
             if (done.has(line)) continue; // a power written as several turns
             done.add(line);
-            ops.push({ ...was, box });
+            ops.push({ ...was, box, when: o.when });
             made[line].push(was.id);
             continue;
         }

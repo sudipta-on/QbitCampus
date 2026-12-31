@@ -20,11 +20,14 @@ function Choice<T extends string>({ name, options, value, onChange }: { name: st
     );
 }
 
-export function PhaseKey({ className = "" }: { className?: string }) {
+/** The colours of phase, as a wheel. `at` marks the phases in use */
+export function PhaseKey({ className = "", at = [] }: { className?: string; at?: number[] }) {
     return (
-        <svg viewBox="-44 -44 88 88" className={className} role="img" aria-label="Colour key: phase from 0 to 360 degrees">
-            {Array.from({ length: 36 }, (_, k) => <path key={k} d="M22 -2.6A22 22 0 0 1 22 2.6" stroke={hue(k * 10)} strokeWidth="9" transform={`rotate(${-k * 10})`} />)}
-            <g fontSize="11" fill="var(--muted)" textAnchor="middle"><text x="36" y="4">0</text><text x="0" y="-31">π/2</text><text x="-36" y="4">π</text><text x="0" y="40">3π/2</text></g>
+        <svg viewBox="-46 -46 92 92" className={className} role="img" aria-label="Colour key: phase from 0 to 360 degrees">
+            {Array.from({ length: 60 }, (_, k) => <path key={k} d="M23 -1.5A23 23 0 0 1 23 1.5" stroke={hue(k * 6)} strokeWidth="9" transform={`rotate(${-k * 6})`} />)}
+            {[...new Set(at)].slice(0, 16).map((d) => <path key={d} d="M17 0H29" stroke="var(--ink)" strokeWidth="2.6" strokeLinecap="round" transform={`rotate(${-d})`} />)}
+            <text y="3.5" fontSize="9.5" fill="var(--muted)" textAnchor="middle">Phase</text>
+            <g fontSize="11" fill="var(--muted)" textAnchor="middle"><text x="38" y="4">0</text><text y="-33">π/2</text><text x="-38" y="4">π</text><text y="42">3π/2</text></g>
         </svg>
     );
 }

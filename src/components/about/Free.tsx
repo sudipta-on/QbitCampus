@@ -9,7 +9,7 @@ const CLONE = `git clone ${SOURCE}.git`;
 const ZEROS = [
     { what: "accounts", body: "Open a page and start. Your progress stays on your own device." },
     { what: "ads or trackers", body: "The site doesn’t watch what you do, and there is nothing to buy." },
-    { what: "installs", body: "Everything runs in your browser, on a phone as well as a laptop." },
+    { what: "installs", body: "Everything runs in your browser, on a phone as well as a laptop. The app is there if you want it." },
 ];
 /** A Bell pair, exact and with a 12% chance that both qubits are scrambled */
 const BELL = { exact: [50, 0, 0, 50], noisy: [47, 3, 3, 47] };

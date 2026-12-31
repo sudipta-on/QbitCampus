@@ -10,5 +10,5 @@ export const NAV = [
     { name: "About", path: "/about", icon: Info },
 ];
 
-/** The tabs on a phone. In the browser About is in the top bar instead; the installed app has no landing page, so it fits here */
-export const TABS = inApp ? NAV.slice(1) : NAV.slice(0, 5);
+/** The tabs on a phone. About is in the top bar there, and the installed app has no landing page */
+export const TABS = NAV.slice(inApp ? 1 : 0, 5);

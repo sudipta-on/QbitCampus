@@ -1,3 +1,4 @@
+import { isShown } from "./catalogue";
 import { SITE } from "../../site.config";
 import { courses } from "./courses";
 import { LEGAL } from "../content/legal";
@@ -30,7 +31,7 @@ const tools: Page[] = [
     {
         path: "/composer", name: "Circuit composer", title: "Quantum Circuit Composer: build and simulate online",
         description: "Build quantum circuits in your browser. Drag gates, step through the state, plot results, and export Qiskit or OpenQASM 3. Free, with nothing to install.",
-        points: ["Drag in gates on up to six qubits, and drop controls on any of them to make CNOT, Toffoli and beyond.", "Step through the circuit, or drop a phase disc on any wire, and watch the statevector, the Q-sphere and each qubit’s phase.", "Run 1,024, 4,096 or 10,000 shots, with T1 and T2 relaxation if you want it.", "Take the circuit with you as Qiskit, OpenQASM 3, a picture or a link."],
+        points: ["Drag in gates on up to six qubits, and drop controls on any of them to make CNOT, Toffoli and beyond.", "Make a gate wait for a measured bit or a whole register with if.", "Step through the circuit, or drop a phase disc on any wire, and watch the statevector, the Q-sphere and each qubit’s phase.", "Run 1,024, 4,096 or 10,000 shots, with T1 and T2 relaxation if you want it.", "Take the circuit with you as Qiskit, OpenQASM 3, a picture or a link."],
     },
     {
         path: "/playground/bloch-sphere", name: "Bloch sphere", title: "Interactive Bloch Sphere Simulator in 3D",
@@ -47,7 +48,12 @@ const tools: Page[] = [
         description: "See the quantum Fourier transform at work. Twist a corkscrew of amplitudes until it goes straight, run the circuit gate by gate, and find a hidden period.",
         points: ["Put in a wave, a single number, a repeating pattern or your own state on three or four qubits.", "Twist the state for each answer and watch the arrows line up or cancel.", "Run the QFT circuit gate by gate and see each qubit turn like a clock hand.", "Measure the result, and find a hidden period the way Shor’s algorithm does."],
     },
-].map((t) => ({ ...t, data: [tool(t.path, t.name, t.description)] }));
+    {
+        path: "/playground/shor", name: "Break a key (Shor)", title: "Shor's Algorithm Game: factor numbers with a quantum computer",
+        description: "Break a lock made of two primes with Shor’s algorithm. Hop round a dial of remainders, ask a quantum computer, fit a comb to its answers and find the period.",
+        points: ["Pick 15, 21, 35, 77 or a number of your own, and the number to multiply by.", "Walk the loop of remainders by hand, or measure the quantum Fourier transform.", "Fit a comb to the answers to read off the period, with the fractions if you want a hint.", "Turn the period into the two factors, or find out why that number fails."],
+    },
+].filter((t) => isShown(t.path)).map((t) => ({ ...t, data: [tool(t.path, t.name, t.description)] }));
 
 export const PAGES: Page[] = [
     {

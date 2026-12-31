@@ -12,7 +12,7 @@
      ground  |0>  blue, which is also the action colour
      excited |1>  gold
      phase        copper
-     pair         rose, for gates that act on two qubits as equals
+     gate-*       the composer’s gates, in IBM’s colours
    Everything else is neutral grey. Gradients stay within one hue.
    ------------------------------------------------------------------------- */
 :root {
@@ -32,8 +32,19 @@
   --excited: #e5a32e;
   --excited-ink: #7a5200;
   --phase: #9c4a22;
-  --pair: #a8327f;
   --danger: #b3261e;
+  /* Gates, in the colours of IBM's composer: Hadamard, bit flips, phase, other quantum gates, and measuring. -on is the text, -line a wire that has to show on white */
+  --gate-h: #fa4d56;
+  --gate-h-on: #161616;
+  --gate-x: #002d9c;
+  --gate-x-on: #ffffff;
+  --gate-p: #33b1ff;
+  --gate-p-on: #161616;
+  --gate-p-line: #1192e8;
+  --gate-q: #9f1853;
+  --gate-q-on: #ffffff;
+  --gate-m: #c6c9ce;
+  --gate-m-on: #161616;
   /* Code, in the colours of VS Code's light and dark themes */
   --code-bg: #f8f8f8;
   --code-ink: #1f1f1f;
@@ -69,8 +80,15 @@
   --excited: #e2c14f;
   --excited-ink: #e2c14f;
   --phase: #d9774f;
-  --pair: #c65fae;
   --danger: #f88070;
+  --gate-h: #fa4d56;
+  --gate-x: #5c96ff;
+  --gate-x-on: #161616;
+  --gate-p: #a8ddff;
+  --gate-p-line: #a8ddff;
+  --gate-q: #ff8cc2;
+  --gate-q-on: #161616;
+  --gate-m: #b4b8be;
   --code-bg: #181818;
   --code-ink: #d4d4d4;
   --code-key: #569cd6;
@@ -98,14 +116,43 @@
   --phase: #3bb39c;
 }
 
+.shor { --steel-1: #8d97a5; --steel-2: #dfe5ec; --steel-3: #a9b3c0; }
+.dark .shor { --steel-1: #4b525c; --steel-2: #8f99a6; --steel-3: #626b77; }
+:is(.composer, .shor) { --ball-lit: #ffffff; --ball: #f1f4f9; --ball-edge: #dbe2ec; }
+
+.dark .shor { --ball-lit: #3a3f47; --ball: #2a2d32; }
+
+/* The composer is a full window of panels, so its dark greys are a step lighter */
+.dark .composer {
+  --bg: #26272a;
+  --surface: #2f3034;
+  --sunken: #212225;
+  --ink: #ececec;
+  --muted: #bcbec2;
+  --line: #4a4c52;
+  --wire: #8b8f96;
+  --ball-lit: #4a4e57;
+  --ball: #383b42;
+  --ball-edge: #2a2c31;
+}
+
 @theme inline {
+  --color-gate-h: var(--gate-h);
+  --color-gate-h-on: var(--gate-h-on);
+  --color-gate-x: var(--gate-x);
+  --color-gate-x-on: var(--gate-x-on);
+  --color-gate-p: var(--gate-p);
+  --color-gate-p-on: var(--gate-p-on);
+  --color-gate-q: var(--gate-q);
+  --color-gate-q-on: var(--gate-q-on);
+  --color-gate-m: var(--gate-m);
+  --color-gate-m-on: var(--gate-m-on);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
   --color-tint: var(--tint);
   --color-wire: var(--wire);
   --color-phase: var(--phase);
-  --color-pair: var(--pair);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -345,6 +392,8 @@
   @keyframes art-arrow { 0%, 100% { transform: rotate(38deg); } 25% { transform: rotate(0) scaleY(0.62); } 50% { transform: rotate(-38deg); } 75% { transform: rotate(0) scaleY(0.95); } }
   .tool-art .art-photon { animation-name: art-photon; animation-duration: 1.8s; animation-timing-function: linear; }
   @keyframes art-photon { to { transform: translateX(76px); } }
+  .tool-art .art-shackle { animation-name: art-shackle; animation-duration: 2.4s; transform-origin: 58px 28px; animation-timing-function: ease-in-out; }
+  @keyframes art-shackle { 0%, 30% { transform: none; } 60%, 100% { transform: translateY(-5px) rotate(18deg); } }
 
   /* While time runs, plots follow it exactly instead of easing after it */
   [data-ticking] :is([aria-label="Results"], [aria-label="State"], [aria-label="Circuit"]) * { transition-duration: 0s !important; }

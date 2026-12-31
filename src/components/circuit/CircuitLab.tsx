@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import Root from "../common/Root";
 import { DndContext, DragOverlay, MouseSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { Link } from "react-router-dom";
 import { Eraser, Play } from "lucide-react";
@@ -11,15 +12,15 @@ import {
 } from "../../lib/circuit";
 
 const GATES: Record<GateId, { name: string; tone: string; does: string }> = {
-    H: { name: "Hadamard", tone: "bg-action text-on-action", does: "H puts a qubit into superposition: equal odds of 0 and 1." },
-    X: { name: "NOT", tone: "bg-ink text-bg", does: "X flips a qubit, turning 0 into 1." },
-    Z: { name: "Phase flip", tone: "bg-phase text-on-action", does: "Z flips the sign of 1. Put it between two H gates to see it matter." },
-    S: { name: "Quarter phase", tone: "bg-phase text-on-action", does: "S turns the phase by 90°. Two of them make a Z." },
-    T: { name: "Eighth phase", tone: "bg-phase text-on-action", does: "T turns the phase by 45°. Two of them make an S." },
-    CX: { name: "Controlled NOT", tone: "bg-ink text-bg", does: "CX flips the target when the control is 1. Tap a wire for the control, then another wire in that column to move the target." },
+    H: { name: "Hadamard", tone: "bg-gate-h text-gate-h-on", does: "H puts a qubit into superposition: equal odds of 0 and 1." },
+    X: { name: "NOT", tone: "bg-gate-x text-gate-x-on", does: "X flips a qubit, turning 0 into 1." },
+    Z: { name: "Pauli Z", tone: "bg-gate-p text-gate-p-on", does: "Z flips the sign of 1. Put it between two H gates to see it matter." },
+    S: { name: "S", tone: "bg-gate-p text-gate-p-on", does: "S turns the phase by 90°. Two of them make a Z." },
+    T: { name: "T", tone: "bg-gate-p text-gate-p-on", does: "T turns the phase by 45°. Two of them make an S." },
+    CX: { name: "Controlled NOT", tone: "bg-gate-x text-gate-x-on", does: "CX flips the target when the control is 1. Tap a wire for the control, then another wire in that column to move the target." },
 };
 /** A few of the gates only the composer has */
-const MORE = [["RX", "bg-action text-on-action"], ["RZ", "bg-phase text-on-action"], ["SWAP", "bg-ink text-bg"], ["RZZ", "bg-pair text-on-action"], ["√X", "bg-action text-on-action"]];
+const MORE = [["RX", "bg-gate-q text-gate-q-on"], ["RZ", "bg-gate-p text-gate-p-on"], ["SWAP", "bg-gate-x text-gate-x-on"], ["RZZ", "bg-gate-p text-gate-p-on"], ["√X", "bg-gate-q text-gate-q-on"]];
 const ORDER = Object.keys(GATES) as GateId[];
 
 type Step = Partial<Record<number, SingleGate>> | [control: number, target: number];
@@ -73,13 +74,13 @@ function Cell({ col, qubit, column, onPress }: { col: number; qubit: number; col
             className="group relative flex h-14 min-w-11 flex-1 items-center justify-center outline-offset-[-3px]"
         >
             <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-wire" />
-            {cx && qubit >= lo && qubit < hi && <span className="absolute left-1/2 top-1/2 h-1/2 w-0.5 -translate-x-1/2 bg-ink" />}
-            {cx && qubit > lo && qubit <= hi && <span className="absolute top-0 left-1/2 h-1/2 w-0.5 -translate-x-1/2 bg-ink" />}
-            {role === "control" && <span className="relative size-4 rounded-full bg-ink" />}
+            {cx && qubit >= lo && qubit < hi && <span className="absolute left-1/2 top-1/2 h-1/2 w-0.5 -translate-x-1/2 bg-gate-x" />}
+            {cx && qubit > lo && qubit <= hi && <span className="absolute top-0 left-1/2 h-1/2 w-0.5 -translate-x-1/2 bg-gate-x" />}
+            {role === "control" && <span className="relative size-4 rounded-full bg-gate-x" />}
             {role === "target" && (
                 <svg viewBox="0 0 32 32" className="relative size-8" aria-hidden="true">
-                    <circle cx="16" cy="16" r="14" fill="var(--surface)" stroke="var(--ink)" strokeWidth="2.2" />
-                    <path d="M16 2v28M2 16h28" stroke="var(--ink)" strokeWidth="2.2" />
+                    <circle cx="16" cy="16" r="15" fill="var(--gate-x)" />
+                    <path d="M16 8v16M8 16h16" stroke="var(--gate-x-on)" strokeWidth="2.4" strokeLinecap="round" />
                 </svg>
             )}
             {gate && <span className={`relative flex size-10 items-center justify-center rounded-md text-lg font-semibold ${GATES[gate].tone}`}>{gate}</span>}
@@ -233,7 +234,7 @@ export default function CircuitLab({ qubits = 3, columns = 6 }: Props) {
                         <span className="mt-1 block max-w-lg text-muted">Your circuit comes along. Add more gates and qubits, step through it, switch on real noise, and leave with the code.</span>
                     </span>
                     <span aria-hidden="true" className="flex items-center gap-1.5 max-lg:hidden">
-                        {MORE.map(([name, tone], i) => <span key={name} style={{ transitionDelay: `${i * 35}ms` }} className={`lab-gate flex h-10 min-w-10 items-center justify-center rounded-md px-1.5 font-semibold ${tone}`}>{name}</span>)}
+                        {MORE.map(([name, tone], i) => <span key={name} style={{ transitionDelay: `${i * 35}ms` }} className={`lab-gate flex h-10 min-w-10 items-center justify-center rounded-md px-1.5 font-semibold ${tone}`}>{name === "√X" ? <Root className="h-6" /> : name}</span>)}
                     </span>
                     <span className="btn btn-quiet shrink-0 max-md:w-full">Open the composer <GoArrow size={18} /></span>
                 </Link>

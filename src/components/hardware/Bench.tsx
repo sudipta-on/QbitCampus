@@ -3,8 +3,9 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber"
 import { Html, OrbitControls } from "@react-three/drei";
 import type { OrbitControls as Controls } from "three-stdlib";
 import * as THREE from "three";
-import { Clock, type BenchModel } from "./benchTools";
+import { Clock, tube, type BenchModel } from "./benchTools";
 import { Studio } from "./CryostatShell";
+import type { Laser } from "../../content/hardware";
 
 type Point = [number, number, number];
 interface View { at: Point; /** Width and height to fit in the window */ size: [number, number] }
@@ -17,6 +18,10 @@ interface Props extends BenchModel {
     tags: Record<string, Point>;
     /** When each step of the gate starts, in seconds, and lastly when it ends */
     steps: number[];
+    /** Parts that stay in view while another is looked at */
+    keep?: Record<string, string[]>;
+    /** Parts with labels of their own: the others' are put away while these are looked at */
+    quiet?: string[];
     children: ReactNode;
 }
 
@@ -49,9 +54,39 @@ export function Beam({ a, b, r, ends, solid = false, children, ref }: { a: Point
     return <mesh ref={ref} position={place} quaternion={turn}><cylinderGeometry args={[ends ?? r, r, length, 24, 1, !solid]} />{children}</mesh>;
 }
 
+const FIBRE = tube([[0, 0, 0.86], [0, -0.01, 1.05], [0.05, -0.3, 1.2], [0.05, -0.8, 1.22], [0, -1.3, 1.1]], 0.026);
+const HEAD: [radius: number, long: number, at: number, color: string][] = [[0.36, 0.06, 0.05, "#59626e"], [0.24, 0.16, 0.16, "#8f99a6"], [0.2, 0.52, 0.5, "#3d444d"], [0.09, 0.12, 0.82, "#8f99a6"]];
+
+/** A laser with the fibre that feeds it, shining towards -z. It says what it is for when pointed at, and always while the lasers are looked at */
+export function LaserHead({ laser, named, on, label = true, fibre = true, onPoint, onPick }: { laser: Laser; named: boolean; on: boolean; label?: boolean; fibre?: boolean; onPoint: (id: string | null) => void; onPick: (id: string | null) => void }) {
+    const { id, name, use, color } = laser;
+    const pick = () => onPick(on ? null : id);
+    return (
+        <group onPointerOver={(e) => { if (e.pointerType === "mouse") onPoint(id); }} onPointerOut={() => onPoint(null)} onClick={(e) => { if (!named || e.delta >= 6) return; e.stopPropagation(); pick(); }}>
+            {HEAD.map(([r, h, z, c]) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[r, r, h, 40]} /><Metal color={c} rough={0.42} /></mesh>)}
+            {/* A band in the colour of its light */}
+            <mesh position={[0, 0, 0.4]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.207, 0.207, 0.09, 40]} /><meshStandardMaterial color={color} roughness={0.45} /></mesh>
+            {fibre && <mesh geometry={FIBRE}><meshStandardMaterial color="#d9a441" roughness={0.6} /></mesh>}
+            {label && (named || on) && (
+                <Html position={[0, 0.3, 0.45]} zIndexRange={on ? [12, 11] : [9, 8]} style={{ pointerEvents: named ? "auto" : "none" }}>
+                    <button tabIndex={named ? 0 : -1} aria-pressed={named ? on : undefined} onClick={pick} onPointerEnter={(e) => { if (e.pointerType === "mouse") onPoint(id); }} onPointerLeave={() => onPoint(null)} className={`block -translate-x-1/2 -translate-y-full rounded-xl bg-surface px-3 py-2 text-left text-sm text-ink shadow-md ring-1 ring-line ${on ? "w-48" : "w-max"}`}>
+                        <span className="flex items-center gap-2 font-semibold"><span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />{name}</span>
+                        {on && <span className="mt-1 block leading-snug text-muted">{use}</span>}
+                    </button>
+                </Html>
+            )}
+        </group>
+    );
+}
+
+/** Something that comes off: the front of a wall in the cutaway, all of it when the machine is open */
+export function Shell({ front = false, children }: { front?: boolean; children: ReactNode }) {
+    return <group userData={{ shell: front ? "front" : "back" }}>{children}</group>;
+}
+const shellOf = (o: THREE.Object3D | null): string | null => (o ? (o.userData.shell as string | undefined) ?? shellOf(o.parent) : null);
 const partOf = (o: THREE.Object3D | null): string | null => (o ? (o.userData.part as string | undefined) ?? partOf(o.parent) : null);
 
-function Scene({ selected, onSelect, parts, run, onStep, dark, reduced, from, home, views, tags, steps, children }: Props) {
+function Scene({ selected, onSelect, parts, run, onStep, dark, reduced, from, home, views, tags, steps, keep, quiet = [], cover = "cut", children }: Props) {
     const { camera, size, invalidate, gl } = useThree();
     const controls = useRef<Controls>(null);
     const root = useRef<THREE.Group>(null);
@@ -64,7 +99,7 @@ function Scene({ selected, onSelect, parts, run, onStep, dark, reduced, from, ho
     const aspect = size.width / size.height;
 
     useEffect(() => { report.current = onStep; }, [onStep]);
-    useEffect(() => { fading.current = true; invalidate(); }, [selected, hovered, dark, invalidate]);
+    useEffect(() => { fading.current = true; invalidate(); }, [selected, hovered, dark, cover, invalidate]);
     useEffect(() => {
         const { at, size: [w, h] } = (selected && views[selected]) || home;
         flight.current = { target: new THREE.Vector3(...at), distance: Math.max(h / 2, w / 2 / aspect) / Math.tan((35 * Math.PI) / 360) + 0.6, turn: selected ? null : new THREE.Vector3(...from).normalize() };
@@ -100,10 +135,14 @@ function Scene({ selected, onSelect, parts, run, onStep, dark, reduced, from, ho
                 if (!m || node.userData.live) return; // the gate looks after its own light
                 const part = partOf(node);
                 const base = (m.userData.base as number | undefined) ?? 1;
-                const goal = !selected || part === selected ? base : base * 0.14;
+                const shell = shellOf(node);
+                const off = shell !== null && (cover === "open" || (cover === "cut" && shell === "front"));
+                const goal = off ? 0 : !selected || part === selected || (part && keep?.[selected]?.includes(part)) ? base : base * 0.14;
                 const next = Math.abs(goal - m.opacity) < 0.01 ? goal : THREE.MathUtils.lerp(m.opacity, goal, k);
                 if (next !== goal) still = false;
                 m.opacity = next;
+                // What has come off can't be seen, and can't be pressed either
+                if (shell) node.layers.mask = next < 0.01 ? 0 : 1;
                 const clear = next < 0.99;
                 if (m.transparent !== clear) { m.transparent = clear; m.depthWrite = !clear; m.needsUpdate = true; }
                 if (m.emissive) { m.emissive.set("#ffffff"); m.emissiveIntensity = part === hovered && part !== selected ? 0.16 : 0; }
@@ -137,7 +176,7 @@ function Scene({ selected, onSelect, parts, run, onStep, dark, reduced, from, ho
             >
                 {children}
             </group>
-            {parts.map((p, i) => {
+            {!(selected && quiet.includes(selected)) && parts.map((p, i) => {
                 const on = selected === p.id;
                 return (
                     <Html key={p.id} position={tags[p.id]} zIndexRange={on ? [8, 7] : [6, 0]}>

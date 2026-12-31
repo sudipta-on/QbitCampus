@@ -1,6 +1,6 @@
 import { useEffect, useReducer } from "react";
 import {
-    addControl, arrange, classical, decode, defaultParams, dropControl, encode, EXAMPLES, group, insert, MAX_OPS, settle, shiftAll, total, ungroup,
+    addControl, addWhen, arrange, classical, decode, defaultParams, dropControl, encode, EXAMPLES, group, insert, MAX_OPS, settle, shiftAll, total, ungroup,
     type Doc, type GateId, type Op,
 } from "../../lib/composer";
 
@@ -16,12 +16,13 @@ interface State {
 }
 
 type Action =
-    | { type: "add"; gate: GateId; wires: number[]; col: number; power?: string }
+    | { type: "add"; gate: GateId; controls?: number; wires: number[]; col: number; power?: string }
     | { type: "move"; id: number; wires: number[]; col: number }
     | { type: "shift"; columns: number; rows: number }
     | { type: "pick"; ids: number[] }
-    | { type: "edit"; id: number; change: Partial<Pick<Op, "wires" | "params" | "bit" | "power">>; tag?: string }
+    | { type: "edit"; id: number; change: Partial<Pick<Op, "wires" | "params" | "bit" | "power" | "when">>; tag?: string }
     | { type: "control"; wire: number; col: number }
+    | { type: "when"; wire: number; col: number }
     | { type: "uncontrol"; id: number; wire: number }
     | { type: "remove" }
     | { type: "duplicate" }
@@ -58,7 +59,7 @@ function reduce(s: State, a: Action): State {
                 const open = Array.from({ length: total(classical(doc)) }, (_, i) => i).filter((i) => !used.has(i));
                 bit = open.includes(a.wires[0]) ? a.wires[0] : open[0];
             }
-            return commit(s, insert(doc, { id, gate: a.gate, wires: a.wires, params: defaultParams(a.gate), bit, power: a.power }, a.col), [id]);
+            return commit(s, insert(doc, { id, gate: a.gate, controls: a.controls, wires: a.wires, params: defaultParams(a.gate), bit, power: a.power }, a.col), [id]);
         }
         case "move": {
             const op = doc.ops.find((o) => o.id === a.id);
@@ -78,6 +79,10 @@ function reduce(s: State, a: Action): State {
             return commit(s, { ...doc, ops: doc.ops.map((o) => (o.id === a.id ? { ...o, ...a.change } : o)) }, [a.id], a.tag);
         case "control": {
             const next = addControl(doc, a.wire, a.col);
+            return typeof next === "string" ? s : commit(s, next.doc, [next.id]);
+        }
+        case "when": {
+            const next = addWhen(doc, a.wire, a.col);
             return typeof next === "string" ? s : commit(s, next.doc, [next.id]);
         }
         case "uncontrol":

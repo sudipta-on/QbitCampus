@@ -1,11 +1,11 @@
-import { canControl, classical, GATES, MAX_BITS, MAX_OPS, MAX_QUBITS, nameProblem, total, type Doc, type GateId, type Op, type Reg } from "./composer";
+import { canControl, canWhen, classical, GATES, MAX_BITS, MAX_OPS, MAX_QUBITS, nameProblem, total, type Doc, type GateId, type Op, type Reg, type When } from "./composer";
 
 /** OpenQASM's names for the composer's gates: [gate, how many controls] */
 const NAMES: Record<string, [GateId, number]> = {
     id: ["ID", 0], h: ["H", 0], x: ["X", 0], y: ["Y", 0], z: ["Z", 0], s: ["S", 0], sdg: ["SDG", 0], t: ["T", 0], tdg: ["TDG", 0], sx: ["SX", 0], sxdg: ["SXDG", 0],
     p: ["P", 0], phase: ["P", 0], u1: ["P", 0], rx: ["RX", 0], ry: ["RY", 0], rz: ["RZ", 0], u: ["U", 0], U: ["U", 0], u3: ["U", 0], ug: ["U", 0],
     cx: ["X", 1], CX: ["X", 1], cnot: ["X", 1], cy: ["Y", 1], cz: ["Z", 1], ch: ["H", 1], cp: ["P", 1], cphase: ["P", 1], cu1: ["P", 1], crx: ["RX", 1], cry: ["RY", 1], crz: ["RZ", 1], cu3: ["U", 1], csx: ["SX", 1], cs: ["S", 1], csdg: ["SDG", 1],
-    ccx: ["X", 2], ccz: ["Z", 2], c3x: ["X", 3], c4x: ["X", 4], swap: ["SWAP", 0], cswap: ["SWAP", 1], rzz: ["RZZ", 0], rxx: ["RXX", 0],
+    ccx: ["X", 2], ccz: ["Z", 2], c3x: ["X", 3], c4x: ["X", 4], swap: ["SWAP", 0], cswap: ["SWAP", 1], rzz: ["RZZ", 0], rxx: ["RXX", 0], ryy: ["RYY", 0], rzx: ["RZX", 0], iswap: ["ISWAP", 0],
 };
 const BACK: Partial<Record<GateId, GateId>> = { S: "SDG", SDG: "S", T: "TDG", TDG: "T", SX: "SXDG", SXDG: "SX" };
 const CONSTANTS: Record<string, number> = { pi: Math.PI, "π": Math.PI, tau: 2 * Math.PI, "τ": 2 * Math.PI, euler: Math.E };
@@ -84,6 +84,7 @@ export function readQasm(source: string): Doc | string {
     const boxes: Record<number, string> = {};
     const own = new Map<string, Own>();
     let line = 0;
+    let when: When | undefined; // what the lines being read wait for
 
     /** "q", "q[2]" or "q[0:2]" as positions in the whole list */
     const find = (regs: Reg[], ref: string, what: string): number[] => {
@@ -98,7 +99,8 @@ export function readQasm(source: string): Doc | string {
     const push = (op: Omit<Op, "id">, box?: number) => {
         if (ops.length >= MAX_OPS) fail(`This has more than ${MAX_OPS} gates, the most the composer holds`);
         if (new Set(op.wires).size !== op.wires.length) fail("A gate can’t use the same qubit twice");
-        ops.push({ ...op, id: ops.length + 1, box });
+        if (when && !canWhen(op.gate)) fail(`The composer can’t put ${GATES[op.gate].name.toLowerCase()} inside an “if”`);
+        ops.push({ ...op, id: ops.length + 1, box, when });
     };
     const measure = (from: string, to: string, box?: number) => {
         const [qs, cs] = [find(q, from, "qubit"), find(c, to, "bit")];
@@ -156,6 +158,10 @@ export function readQasm(source: string): Doc | string {
                 if (controls.length && !canControl(id)) { if (id === "ID") continue; fail(`${name} can’t take a control here`); }
                 // Four half turns of 2π bring any rotation back, controlled or not
                 const turns = angles.map((x) => (x / Math.PI) % 4);
+                if (id === "ISWAP" && inverse) { // the same as a quarter turn about XX and one about YY
+                    for (const g of ["RXX", "RYY"] as const) push({ gate: g, wires: [...controls, ...targets], controls: controls.length || undefined, params: [0.5] }, box);
+                    continue;
+                }
                 const params = !inverse ? turns : id === "U" ? [-turns[0], -turns[2], -turns[1]] : turns.map((x) => -x);
                 push({ gate: inverse ? BACK[id] ?? id : id, wires: [...controls, ...targets], controls: controls.length + more || undefined, params: want ? params : undefined }, box);
             } else if (name === "u2" || name === "cu") {
@@ -174,9 +180,45 @@ export function readQasm(source: string): Doc | string {
         }
     };
 
+    /** "c[0] == 1", "c[0]", "!c[0]" or "c == 3" */
+    const condition = (text: string): When => {
+        const [, not, ref, sign, right] = /^(!?)\s*(\w+\s*(?:\[\s*\d+\s*\])?)\s*(?:(==|!=)\s*(\d+|true|false|"[01]+"))?$/.exec(text.trim()) ?? fail(`The composer can’t follow “if (${text.trim()})”. It can compare a bit or a register with a number`);
+        const bits = find(c, ref, "bit");
+        const reg = c.findIndex((r) => r.name === ref.trim());
+        const wide = bits.length > 1;
+        if (wide && (not || sign !== "==")) fail("A register can only be compared with ==");
+        const value = right === undefined || right === "true" ? 1 : right === "false" ? 0 : right.startsWith('"') ? parseInt(right.slice(1, -1), 2) : Number(right);
+        if (value >= 2 ** bits.length) fail(`${ref.trim()} never reads ${value}`);
+        return wide ? { on: "reg", at: reg, value } : { on: "bit", at: bits[0], value: (sign === "!=") !== !!not ? 1 - value : value };
+    };
+    const inside = (test: When, work: () => void) => {
+        if (when) fail("The composer can’t put one “if” inside another");
+        when = test;
+        try { work(); } finally { when = undefined; }
+    };
+    let before: When | null = null; // the "if" just above, for an "else"
+
     const one = ({ text: t, line: here, body }: Line, box?: number) => {
         line = here;
         let m: RegExpExecArray | null;
+        const above = before;
+        before = null;
+        if ((m = /^if\s*\(([^()]*)\)\s*([\s\S]*)$/.exec(t))) {
+            const test = condition(m[1]);
+            const [, , rest] = m;
+            if (body === undefined ? !rest : rest) fail("This “if” isn’t something the composer can read");
+            inside(test, () => (body === undefined ? one({ text: rest, line: here }, box) : statements(body, here).forEach((l) => one(l, box))));
+            before = test;
+            return;
+        }
+        if ((m = /^else\b\s*([\s\S]*)$/.exec(t))) {
+            const test = above ?? fail("This “else” has no “if” above it");
+            if (test.on === "reg") fail("The composer can’t show “else” for a whole register");
+            if (body === undefined ? !m[1] : m[1]) fail("The composer can’t show this “else”");
+            const rest = m[1];
+            inside({ ...test, value: 1 - test.value }, () => (body === undefined ? one({ text: rest, line: here }, box) : statements(body, here).forEach((l) => one(l, box))));
+            return;
+        }
         if (body !== undefined) {
             if ((m = /^gate\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?\s*([\s\S]*)$/.exec(t))) { own.set(m[1], { params: split(m[2] ?? ""), wires: split(m[3]), body }); return; }
             if ((m = /^box\s*(?:"([^"]*)")?\s*(?:\[[^\]]*\])?$/.exec(t)) && box === undefined) {

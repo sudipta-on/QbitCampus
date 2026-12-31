@@ -9,7 +9,7 @@ export default function Approaches({ id, onPick }: { id: string; onPick: (id: st
     return (
         <section aria-labelledby="approaches" className="mt-16 md:mt-24">
             <h2 id="approaches" className="text-3xl md:text-4xl">How they compare</h2>
-            <p className="mt-2 max-w-4xl text-lg text-muted">Each bar starts at the time one two-qubit gate takes and ends when the qubit forgets. A longer bar leaves room for more gates.</p>
+            <p className="mt-2 text-lg text-muted">Each bar starts at the time one two-qubit gate takes and ends when the qubit forgets. A longer bar leaves room for more gates.</p>
             <ul className="mt-7 grid gap-3">
                 {compared.map((c) => {
                     const name = systems.find((s) => s.id === c.id)!.name;
@@ -34,7 +34,7 @@ export default function Approaches({ id, onPick }: { id: string; onPick: (id: st
                     );
                 })}
             </ul>
-            <p className="mt-4 max-w-4xl text-base text-muted">
+            <p className="mt-4 text-base text-muted">
                 Single examples, not averages: IBM’s Nighthawk (<a className="text-link" href="https://arxiv.org/abs/2611.14114" target="_blank" rel="noopener noreferrer">2026</a>), Quantinuum’s Helios (<a className="text-link" href="https://arxiv.org/abs/2511.05465" target="_blank" rel="noopener noreferrer">2025</a>), neutral atoms at Harvard (<a className="text-link" href="https://arxiv.org/abs/2304.05420" target="_blank" rel="noopener noreferrer">gates, 2023</a>) and Caltech (<a className="text-link" href="https://arxiv.org/abs/2403.12021" target="_blank" rel="noopener noreferrer">memory, 2025</a>), and PsiQuantum (<a className="text-link" href="https://arxiv.org/abs/2404.17570" target="_blank" rel="noopener noreferrer">2025</a>). The time axis grows by powers of ten, and moving ions or atoms takes extra time that isn’t shown.
             </p>
         </section>

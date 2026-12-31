@@ -7,7 +7,7 @@ import Slide from "../components/common/Slide";
 import { useTheme } from "../components/common/ThemeProvider";
 import Canvas, { BIT_H } from "../components/composer/Canvas";
 import CodePanel from "../components/composer/CodePanel";
-import { CELL_H, CELL_W, ControlTile, Tile } from "../components/composer/Glyph";
+import { CELL_H, CELL_W, PieceTile, Tile } from "../components/composer/Glyph";
 import ClockBar from "../components/composer/ClockBar";
 import { useClock } from "../components/composer/useClock";
 import Expectation from "../components/composer/Expectation";
@@ -31,9 +31,9 @@ import ToolBar from "../components/tools/ToolBar";
 import ToolFooter from "../components/tools/ToolFooter";
 import { entangledQubits } from "../lib/circuit";
 import {
-    addBit, addControl, addQubit, arrange, classical, CONTROL, decode, defaultWires, depthOf, encode, EXAMPLES, frames, GATES, holder, isTimed, layers, MAX_BITS, MAX_QUBITS, nameOf, quantum, reading,
-    removeBit, removeQubit, spans, TIMED, toCode, total, touches, wireNames,
-    type Doc, type GateId, type Language, type Placed, type Timed,
+    addBit, addControl, addQubit, addWhen, arrange, classical, CONTROL, decode, defaultWires, depthOf, encode, EXAMPLES, frames, GATES, holder, IF, layers, MAX_BITS, MAX_QUBITS, nameOf, pieceOf, quantum, reading,
+    removeBit, removeQubit, spans, toCode, total, touches, whenText, wireNames,
+    type Doc, type Language, type Piece, type Placed,
 } from "../lib/composer";
 import { download, toPng } from "../lib/download";
 import { circuitSvg } from "../lib/drawing";
@@ -49,7 +49,6 @@ const RIGHT = [["sphere", "Q-sphere"], ["plot", "Statevector"], ["dials", "Phase
 const HINT = "Pick a gate, then tap a wire. Tap a gate on the circuit to change it here, or drag around several to choose them.";
 /** Least widths of the gates panel, the code and the circuit between them */
 const [GATES_MIN, CODE_MIN, CIRCUIT_MIN] = [240, 256, 416];
-type Piece = GateId | typeof CONTROL | Timed;
 type Dragged = { gate?: Piece; op?: Placed };
 
 const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -321,10 +320,17 @@ export default function Composer() {
             dispatch({ type: "control", wire, col });
             return;
         }
-        const plain = isTimed(gate) ? TIMED[gate] : gate;
-        if (GATES[plain].wires > n) return;
+        if (gate === IF) {
+            const next = addWhen(doc, wire, col);
+            if (typeof next === "string") { setArmed(null); dispatch({ type: "select", id: null }); setNote(next); failed("“If” can’t go there", next); return; }
+            rest(); setArmed(null);
+            dispatch({ type: "when", wire, col });
+            return;
+        }
+        const { gate: plain, controls = 0, power } = pieceOf(gate);
+        if (GATES[plain].wires + controls > n) return;
         rest();
-        dispatch({ type: "add", gate: plain, wires: defaultWires(plain, wire, n), col, power: isTimed(gate) ? "t" : undefined });
+        dispatch({ type: "add", gate: plain, controls: controls || undefined, wires: defaultWires(plain, wire, n, controls), col, power });
     };
     const select = (id: number | null, more = false) => {
         const many = more || armed === "BOX";
@@ -368,9 +374,9 @@ export default function Composer() {
     // While a control is held over the circuit, say what letting go would make
     const held = dragged ? dragged.gate ?? dragged.op!.gate : null;
     const trial = held === "DISC" && under && !(dragged?.op && selected.length > 1 && selected.includes(dragged.op.id)) ? { col: under.col, probes: probe(under.col) } : null;
-    const would = held === CONTROL && under && under.wire < n ? addControl(doc, under.wire, under.col) : null;
+    const would = (held === CONTROL || held === IF) && under && under.wire < n ? (held === IF ? addWhen : addControl)(doc, under.wire, under.col) : null;
     const together = dragged?.op && selected.length > 1 && selected.includes(dragged.op.id) ? selected.length : 0;
-    const outcome = would && (typeof would === "string" ? would : nameOf(would.doc.ops.find((o) => o.id === would.id)!));
+    const outcome = would && (typeof would === "string" ? would : [would.doc.ops.find((o) => o.id === would.id)!].map((o) => `${nameOf(o)}${held === IF ? ` if ${whenText(o.when!, cregs)}` : ""}`)[0]);
 
     /* ------------------------------------------------- Files and exports */
     const share = async () => {
@@ -525,7 +531,7 @@ export default function Composer() {
         onSaid={(what, name) => (what === "copied" ? tell(Copy, `${name} code copied`) : tell(Download, "Sent to your downloads", { note: name }))} />;
 
     return (
-        <div data-window className={`workbench flex min-h-dvh flex-col bg-surface lg:h-dvh lg:overflow-hidden ${tour ? "max-lg:pb-56" : ""}`} style={{ "--results": `${view.height}px`, "--gates": `${settings ? gatesWidth : 48}px`, "--code": `${view.code ? codeWidth : 48}px` } as React.CSSProperties} data-ticking={clock.running || undefined}>
+        <div data-window className={`composer workbench flex min-h-dvh flex-col bg-surface lg:h-dvh lg:overflow-hidden ${tour ? "max-lg:pb-56" : ""}`} style={{ "--results": `${view.height}px`, "--gates": `${settings ? gatesWidth : 48}px`, "--code": `${view.code ? codeWidth : 48}px` } as React.CSSProperties} data-ticking={clock.running || undefined}>
             <ToolBar name="Composer" short="Composer" alone menus={menus.map(([name, items]) => (
                 <Menu key={name} label={name} bare items={items} className="flex h-10 shrink-0 items-center rounded-md px-3 max-md:flex-1 max-md:justify-center max-md:px-1 lg:max-xl:px-1.5 text-base transition-colors hover:bg-sunken aria-expanded:bg-sunken" />
             ))} middle={(
@@ -566,10 +572,12 @@ export default function Composer() {
                         <div className="relative min-h-0 shrink-0 flex-col border-r max-lg:contents lg:flex" style={{ width: gatesWidth }}>
                             {view.gates && <Palette lit={guide?.about === "gates" ? guide.gate ?? "all" : undefined} armed={armed} qubits={n} list={view.list} onList={() => flip("list")} onHide={() => flip("gates")} onPick={pick} />}
                             <Inspector
-                                op={chosen} probes={chosen ? probes.get(chosen.id) : undefined} study={course && { name: names[target!], course }} now={present} clock={clock} chance={chosen?.gate === "M" ? readouts(history[chosen.col], n)[chosen.wires[0]].one : null} lit={lit("settings")} chosen={selected.length} armed={armed} note={note} names={names} bits={bits} box={box}
+                                op={chosen} probes={chosen ? probes.get(chosen.id) : undefined} study={course && { name: names[target!], course }} now={present} clock={clock} chance={chosen?.gate === "M" ? readouts(history[chosen.col], n)[chosen.wires[0]].one : null} lit={lit("settings")} chosen={selected.length} armed={armed} note={note} names={names} bits={bits} regs={cregs} box={box}
+                                read={!!chosen?.test && placed.some((o) => o.gate === "M" && o.col < chosen.col && (chosen.test!.mask >> o.bit!) & 1)}
                                 onWires={(wires) => chosen && dispatch({ type: "edit", id: chosen.id, change: { wires } })}
                                 onBit={(bit) => chosen && dispatch({ type: "edit", id: chosen.id, change: { bit } })}
                                 onParams={(p) => chosen && dispatch({ type: "edit", id: chosen.id, change: { params: p }, tag: `turn${chosen.id}` })}
+                                onWhen={(when) => { if (!chosen) return; rest(); dispatch({ type: "edit", id: chosen.id, change: { when } }); }}
                                 onPower={(power) => chosen && dispatch({ type: "edit", id: chosen.id, change: { power }, tag: power && chosen.power ? `power${chosen.id}` : undefined })}
                                 onControl={(on, wire) => { if (!chosen) return; if (on) add(CONTROL, wire, chosen.col); else { rest(); dispatch({ type: "uncontrol", id: chosen.id, wire }); } }}
                                 onRemove={remove}
@@ -625,10 +633,11 @@ export default function Composer() {
 
                                 <div id="circuit-area" className={`min-h-0 min-w-0 max-lg:order-2 lg:flex-1 ${lit("circuit")}`}>
                                     <Canvas
+                                        regs={cregs}
                                         qubits={n} names={names} bits={view.bits ? cregs : []} split={view.eachBit} zoom={view.zoom} disks={view.disks} t={clock.t}
                                         placed={placed} boxes={boxes} depth={depth} step={step} readouts={now} probes={probes} trial={trial} linked={linked}
                                         selected={selected} armed={armed !== null && armed !== "BOX"} wireMenu={wireMenu}
-                                        onSelect={(op, more, wire) => { if (armed === "DISC" || armed === CONTROL) add(armed, wire, op.col); else select(op.id, more); }}
+                                        onSelect={(op, more, wire) => { if (armed === "DISC" || armed === CONTROL || armed === IF) add(armed, wire, op.col); else select(op.id, more); }}
                                         onCatch={(ids) => dispatch({ type: "pick", ids })}
                                         onCell={(wire, col) => { if (armed && armed !== "BOX") add(armed, wire, col); else if (!armed) select(null); }}
                                     />
@@ -678,7 +687,7 @@ export default function Composer() {
                                 <Tabs name="State view" tabs={RIGHT} current={right} onPick={setRight} />
                                 <div className="@container min-h-0 flex-1 overflow-y-auto p-4 lg:py-3">
                                     <StateNote random={one.random} noisy={noisy} onRerun={() => setSeed((s) => s + 1)} />
-                                    {right === "sphere" ? <QSphere {...stateProps} /> : right === "plot" ? <Amplitudes state={state} names={basis} hot={focus} onHot={setHot} /> : right === "dials" ? <Dials {...stateProps} /> : <StateTable {...stateProps} />}
+                                    {right === "sphere" ? <QSphere {...stateProps} labels={{ names: view.sphereNames, phases: view.spherePhases }} onLabels={(l) => change({ ...(l.names !== undefined && { sphereNames: l.names }), ...(l.phases !== undefined && { spherePhases: l.phases }) })} /> : right === "plot" ? <Amplitudes state={state} names={basis} hot={focus} onHot={setHot} /> : right === "dials" ? <Dials {...stateProps} /> : <StateTable {...stateProps} />}
                                 </div>
                             </section>
                             <div className={`lg:hidden ${lit("code")} ${phoneView === "code" ? "" : "hidden"}`}>{codePanel(() => setPhoneView("results"))}</div>
@@ -690,7 +699,7 @@ export default function Composer() {
                     {dragged && (
                         <span className="flex flex-col items-center gap-1">
                             {/* Over the circuit, a phase disc is drawn there instead, already reading that spot */}
-                            {held === CONTROL ? <ControlTile className="shadow-lg" /> : !trial && <Tile gate={isTimed(held!) ? TIMED[held] : held!} power={isTimed(held!) ? "t" : dragged.op?.power} className="shadow-lg" />}
+                            {dragged.gate ? !trial && <PieceTile id={dragged.gate} className="shadow-lg" /> : !trial && <Tile gate={dragged.op!.gate} power={dragged.op!.power} className="shadow-lg" />}
                             {together > 0 && <span className="rounded-md bg-ink px-2 py-1 text-sm font-medium text-bg shadow-lg">{together} gates</span>}
                             {outcome && <span className="whitespace-nowrap rounded-md bg-ink px-2 py-1 text-sm font-medium text-bg shadow-lg">{outcome}</span>}
                         </span>

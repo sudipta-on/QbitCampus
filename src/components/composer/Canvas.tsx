@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { motion, useReducedMotion } from "framer-motion";
 import Menu, { type MenuItem } from "../common/Menu";
-import { nameOf, touches, wholeTurn, wireNames, type Frame, type Placed, type Reg } from "../../lib/composer";
+import { nameOf, touches, whenText, wholeTurn, wireNames, type Frame, type Placed, type Reg } from "../../lib/composer";
 import type { Readout } from "../../lib/engine";
 import { powerAt, pretty } from "../../lib/power";
 import { CELL_H, CELL_W, OpFigure } from "./Glyph";
@@ -40,7 +40,7 @@ function DiscColumn({ probes, names }: { probes: Probe[]; names?: string[] }) {
     );
 }
 
-function Operation({ op, t, probes, names, selected, later, onSelect }: { op: Placed; t: number; probes?: Probe[]; names: string[]; selected: boolean; later: boolean; onSelect: (more: boolean, wire: number) => void }) {
+function Operation({ op, t, probes, names, waits, selected, later, onSelect }: { op: Placed; t: number; probes?: Probe[]; names: string[]; /** What it waits for, in words */ waits?: string; selected: boolean; later: boolean; onSelect: (more: boolean, wire: number) => void }) {
     const { setNodeRef, listeners, isDragging } = useDraggable({ id: `op:${op.id}`, data: { op } });
     const reduced = useReducedMotion();
     const lo = Math.min(...op.wires);
@@ -60,10 +60,11 @@ function Operation({ op, t, probes, names, selected, later, onSelect }: { op: Pl
                     const row = Math.floor(((e.clientY - box.top) / box.height) * span);
                     onSelect(e.shiftKey || e.metaKey || e.ctrlKey, lo + Math.max(0, Math.min(span - 1, row)));
                 }} aria-pressed={selected}
-                aria-label={`${nameOf(op)} on qubit ${op.wires.join(" and ")}, step ${op.col + 1}${op.power ? `, to the power ${pretty(op.power)}` : ""}${probes ? `: ${probes.map((p) => `${Math.round(p.r.one * 100)}%`).join(", ")} chance of 1` : ""}`}
+                aria-label={`${nameOf(op)} on qubit ${op.wires.join(" and ")}, step ${op.col + 1}${waits ? `, if ${waits}` : ""}${op.power ? `, to the power ${pretty(op.power)}` : ""}${probes ? `: ${probes.map((p) => `${Math.round(p.r.one * 100)}%`).join(", ")} chance of 1` : ""}`}
                 className={`flex size-full select-none items-center justify-center rounded-xl outline-offset-[-3px] ${selected ? "bg-tint shadow-[inset_0_0_0_2px_var(--action)]" : "hover:bg-sunken/70"}`}
             >
                 {probes ? <DiscColumn probes={probes} names={names} /> : <OpFigure op={op} />}
+                {op.when && <span aria-hidden="true" className="absolute bottom-0 left-0 rounded bg-excited px-1 font-mono text-xs font-semibold leading-4 text-[#16191a]">if</span>}
                 {op.power && <TurnDial turn={powerAt(op.power, t) * wholeTurn(op)} className="absolute right-0 top-0 size-5" />}
             </button>
         </motion.div>
@@ -87,7 +88,8 @@ function Brackets({ f }: { f: Frame }) {
 interface Props {
     qubits: number;
     names: string[];
-    /** Classical registers to draw, if any */
+    /** Every classical register, and those to draw */
+    regs: Reg[];
     bits: Reg[];
     /** One line for each bit instead of one for each register */
     split: boolean;
@@ -116,7 +118,7 @@ interface Props {
     onSelect: (op: Placed, more: boolean, wire: number) => void;
 }
 
-export default function Canvas({ qubits, names, bits, split, zoom, disks, placed, boxes, depth, step, readouts, probes, trial, linked, selected, armed, t, onCell, wireMenu, onCatch, onSelect }: Props) {
+export default function Canvas({ qubits, names, regs, bits, split, zoom, disks, placed, boxes, depth, step, readouts, probes, trial, linked, selected, armed, t, onCell, wireMenu, onCatch, onSelect }: Props) {
     const grid = useRef<HTMLDivElement>(null);
     const [net, setNet] = useState<{ x: number; y: number; w: number; h: number; ids: number[] } | null>(null);
     const caught = useRef(false); // the click that ends a drag isn't a press on a cell
@@ -185,6 +187,23 @@ export default function Canvas({ qubits, names, bits, split, zoom, disks, placed
                             const y = qubits * CELL_H + (i + 0.5) * BIT_H;
                             return <g key={l.name}><path d={`M0 ${y - 1.5}H6000M0 ${y + 1.5}H6000`} />{!split && <><path d={`M3 ${y + 6}l7 -12`} /><text x="12" y={y - 6} fontSize="12" fill="var(--muted)" stroke="none">{l.size}</text></>}</g>;
                         })}
+                        {placed.filter((o) => o.test).map((o) => {
+                            const x = o.col * CELL_W + CELL_W / 2;
+                            const read = lines.map((l, i) => ({ ...l, y: qubits * CELL_H + (i + 0.5) * BIT_H })).filter((l) => o.test!.mask & ((2 ** l.size - 1) << l.at));
+                            const from = (Math.max(...o.wires) + 1) * CELL_H - 9;
+                            return (
+                                <g key={o.id}>
+                                    <path d={`M${x - 2} ${from}V${read.at(-1)!.y}M${x + 2} ${from}V${read.at(-1)!.y}`} stroke="var(--excited-ink)" />
+                                    {read.map((l) => (
+                                        <g key={l.at} stroke="none">
+                                            <circle cx={x} cy={l.y} r="5" fill="var(--excited-ink)" />
+                                            {/* On a line of its own a bit needs no name. On a register’s line, a long name is left out */}
+                                            <text x={x + 9} y={l.y - 5} fontSize="12" fill="var(--ink)">{split ? `=${(o.test!.want >> l.at) & 1}` : o.when!.on === "reg" ? `=${o.when!.value}` : `${l.name.length > 3 ? `[${o.when!.at - l.at}]` : single[o.when!.at]}=${o.when!.value}`}</text>
+                                        </g>
+                                    ))}
+                                </g>
+                            );
+                        })}
                         {readings.map((o) => {
                             const x = o.col * CELL_W + CELL_W / 2;
                             const line = lineOf(o.bit!);
@@ -207,7 +226,7 @@ export default function Canvas({ qubits, names, bits, split, zoom, disks, placed
                     </div>
                 ))}
                 {placed.map((op) => (
-                    <Operation key={op.id} op={op} t={op.power ? t : 0} probes={probes.get(op.id)} names={names} selected={chosen.includes(op.id)} later={op.col >= step} onSelect={(more, wire) => onSelect(op, more, wire)} />
+                    <Operation key={op.id} op={op} t={op.power ? t : 0} probes={probes.get(op.id)} names={names} waits={op.when && whenText(op.when, regs)} selected={chosen.includes(op.id)} later={op.col >= step} onSelect={(more, wire) => onSelect(op, more, wire)} />
                 ))}
                 {net && <div data-net aria-hidden="true" className="pointer-events-none absolute z-10 rounded-sm border-[1.5px] border-action bg-action/10" style={{ left: net.x, top: net.y, width: net.w, height: net.h }} />}
                 {trial && <div className="pointer-events-none absolute left-0 top-0 z-10 rounded-xl bg-surface shadow-lg outline-2 outline-dashed outline-action" data-trial style={{ transform: `translateX(${trial.col * CELL_W}px)` }}><DiscColumn probes={trial.probes} /></div>}

@@ -7,7 +7,7 @@ export default function TabBar() {
     return (
         <nav
             aria-label="Main"
-            className="bar-surface fixed inset-x-0 bottom-0 z-40 grid h-[var(--tabbar)] grid-cols-5 border-t pb-[var(--safe-b)] md:hidden"
+            className="bar-surface fixed inset-x-0 bottom-0 z-40 grid h-[var(--tabbar)] auto-cols-fr grid-flow-col border-t pb-[var(--safe-b)] md:hidden"
         >
             {TABS.map(({ name, path, icon: Icon }) => (
                 <NavLink key={path} to={path} end={path === "/"} className="outline-offset-[-4px]">

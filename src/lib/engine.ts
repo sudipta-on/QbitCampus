@@ -34,6 +34,7 @@ export function matrix(gate: GateId, params: number[] = []): M2 {
     switch (gate) {
         case "H": return [[R, 0], [R, 0], [R, 0], [-R, 0]];
         case "X": case "SWAP": return [O, I, I, O];
+        case "ISWAP": return [O, [0, 1], [0, 1], O];
         case "Y": return [O, [0, -1], [0, 1], O];
         case "Z": return [I, O, O, [-1, 0]];
         case "SX": return [[0.5, 0.5], [0.5, -0.5], [0.5, -0.5], [0.5, 0.5]];
@@ -43,7 +44,7 @@ export function matrix(gate: GateId, params: number[] = []): M2 {
         case "T": return [I, O, O, [R, R]];
         case "TDG": return [I, O, O, [R, -R]];
         case "P": return [I, O, O, cis(t)];
-        case "RX": case "RXX": return [[c, 0], [0, -s], [0, -s], [c, 0]];
+        case "RX": case "RXX": case "RYY": case "RZX": return [[c, 0], [0, -s], [0, -s], [c, 0]];
         case "RY": return [[c, 0], [-s, 0], [s, 0], [c, 0]];
         case "RZ": case "RZZ": return [cis(-t / 2), O, O, cis(t / 2)];
         case "U": {
@@ -82,7 +83,7 @@ function applyTo(v: Vec, op: Op, shift: number, conj: boolean) {
     const controls = bits.slice(0, op.controls ?? 0).reduce((a, b) => a | b, 0);
     const last = bits[bits.length - 1];
     const other = bits[bits.length - 2];
-    const swap = gate === "SWAP";
+    const swap = gate === "SWAP" || gate === "ISWAP";
 
     const pair = (i: number, j: number, [a, b, c, d]: M2) => {
         const [xr, xi, yr, yi] = [re[i], im[i], re[j], im[j]];
@@ -92,10 +93,14 @@ function applyTo(v: Vec, op: Op, shift: number, conj: boolean) {
         im[j] = c[0] * xi + sign * c[1] * xr + d[0] * yi + sign * d[1] * yr;
     };
     const flipped: M2 = [m[3], m[2], m[1], m[0]];
+    const away = (z: C): C => [-z[0], -z[1]];
+    const back: M2 = [m[0], away(m[1]), away(m[2]), m[3]]; // the same turn, the other way
     for (let i = 0; i < re.length; i++) {
         if ((i & controls) !== controls || i & last) continue;
         if (swap) { if (i & other) pair(i, i ^ other ^ last, m); }
         else if (gate === "RXX") pair(i, i ^ other ^ last, m);
+        else if (gate === "RYY") pair(i, i ^ other ^ last, i & other ? m : back);
+        else if (gate === "RZX") pair(i, i | last, i & other ? back : m);
         else if (gate === "RZZ") pair(i, i | last, i & other ? flipped : m);
         else pair(i, i | last, m);
     }
@@ -146,16 +151,59 @@ function scramble(rho: Vec, n: number, q: number, error: number) {
     }
 }
 
+/** Whether a gate that waits for classical bits goes ahead, given what has been written to them */
+const runs = ({ test }: Placed, written: number) => !test || (written & test.mask) === test.want;
+
 /** One column: its operations, then relaxation for the time they take, up to `until`. */
-function column(rho: Vec, ops: Placed[], n: number, noise: Noise | null, until = Infinity) {
+function column(rho: Vec, all: Placed[], n: number, noise: Noise | null, until = Infinity, written = 0) {
+    const ops = all.filter((o) => runs(o, written));
     for (const op of ops) {
         if (op.gate === "M") relax(rho, n, op.wires[0], 0, 0);
         else if (op.gate === "RESET") relax(rho, n, op.wires[0], 1, 0);
         else gateOn(rho, op, n);
     }
-    wait(rho, n, Math.min(until, Math.max(0, ...ops.map(timeOf))), noise);
+    wait(rho, n, Math.min(until, Math.max(0, ...all.map(timeOf))), noise);
     if (noise?.error) for (const op of ops) if (op.wires.length === 1 && GATES[op.gate].family !== "tool" && timeOf(op)) scramble(rho, n, op.wires[0], noise.error);
 }
+
+/**
+ * What has been written to the classical bits, and the state that goes with it. One entry as long
+ * as nothing depends on them. A measurement that something later waits for splits every entry in two.
+ */
+type Branches = Map<number, Vec>;
+function divide(branches: Branches, m: Placed, n: number): Branches {
+    const low = 1 << m.wires[0];
+    const high = low << n;
+    const flag = 1 << m.bit!;
+    const out: Branches = new Map();
+    for (const [written, rho] of branches) {
+        for (const value of [0, 1]) {
+            const key = value ? written | flag : written & ~flag;
+            const to = out.get(key) ?? { re: new Float64Array(rho.re.length), im: new Float64Array(rho.im.length) };
+            for (let i = 0; i < rho.re.length; i++) {
+                if (!!(i & low) === !!value && !!(i & high) === !!value) { to.re[i] += rho.re[i]; to.im[i] += rho.im[i]; }
+            }
+            out.set(key, to);
+        }
+    }
+    return out;
+}
+/** One column on every branch. `keep` marks the measurements whose answer matters later */
+function onward(branches: Branches, ops: Placed[], n: number, noise: Noise | null, until: number, keep: (m: Placed) => boolean): Branches {
+    const next = ops.filter((o) => o.gate === "M" && keep(o)).reduce((b, m) => divide(b, m, n), branches);
+    for (const [written, rho] of next) column(rho, ops, n, noise, until, written);
+    return next;
+}
+const twin = (branches: Branches): Branches => new Map([...branches].map(([k, rho]) => [k, copy(rho)]));
+const whole = (branches: Branches): Vec => {
+    const [first, ...rest] = branches.values();
+    if (!rest.length) return first;
+    const sum = copy(first);
+    for (const rho of rest) for (let i = 0; i < sum.re.length; i++) { sum.re[i] += rho.re[i]; sum.im[i] += rho.im[i]; }
+    return sum;
+};
+/** Whether a later gate waits for the bit a measurement writes */
+const awaited = (placed: Placed[]) => (m: Placed) => placed.some((o) => o.test && o.col > m.col && (o.test.mask >> m.bit!) & 1);
 
 /** The circuit as it is at one moment, with every gate that has a power turned that far */
 export const atMoment = <T extends Op>(ops: T[], t: number): T[] => (ops.some((o) => o.power) ? ops.map((o) => (o.power ? { ...o, share: powerAt(o.power, t) } : o)) : ops);
@@ -165,16 +213,17 @@ export function study(placed: Placed[], op: Placed, wire: number, n: number, noi
     const columns = byColumn(placed).slice(0, op.col + 1);
     // Whatever comes before the first gate that changes is the same at every moment
     const still = columns.findIndex((ops) => ops.some((o) => o.power));
-    const start = make(4 ** n);
-    for (const ops of columns.slice(0, still)) column(start, ops, n, noise);
+    const keep = awaited(placed);
+    let start: Branches = new Map([[0, make(4 ** n)]]);
+    for (const ops of columns.slice(0, still)) start = onward(start, ops, n, noise, Infinity, keep);
     return times.map((t) => {
-        const rho = copy(start);
+        let rho = twin(start);
         let before: Readout | null = null;
         for (const ops of columns.slice(still)) {
-            if (ops[0].col === op.col) before = readouts(rho, n)[wire];
-            column(rho, atMoment(ops, t), n, noise);
+            if (ops[0].col === op.col) before = readouts(whole(rho), n)[wire];
+            rho = onward(rho, atMoment(ops, t), n, noise, Infinity, keep);
         }
-        return { before: before!, after: readouts(rho, n)[wire] };
+        return { before: before!, after: readouts(whole(rho), n)[wire] };
     });
 }
 
@@ -186,10 +235,11 @@ const byColumn = (placed: Placed[]) => Array.from({ length: depthOf(placed) }, (
 export function densities(placed: Placed[], n: number, noise: Noise | null): Vec[] {
     const out = [make(4 ** n)];
     const last = lastGate(placed);
+    const keep = awaited(placed);
+    let branches: Branches = new Map([[0, out[0]]]);
     byColumn(placed).forEach((ops, col) => {
-        const rho = copy(out[out.length - 1]);
-        column(rho, ops, n, noise, col > last ? 0 : Infinity);
-        out.push(rho);
+        branches = onward(twin(branches), ops, n, noise, col > last ? 0 : Infinity, keep);
+        out.push(whole(branches));
     });
     return out;
 }
@@ -222,39 +272,21 @@ export interface Outcomes {
 
 /**
  * Chance of every reading of the classical bits. With no measurement on the circuit, every
- * qubit is read at the end. A qubit that is used again after being measured splits the
- * calculation in two, so its recorded bit stays tied to what happens next.
+ * qubit is read at the end. A qubit that is used again after being measured, or a bit that a
+ * gate waits for, splits the calculation in two, so the bit stays tied to what happens next.
  */
 export function outcomes(placed: Placed[], n: number, noise: Noise | null, bits: number): Outcomes {
     const readings = placed.filter((o) => o.gate === "M");
     // Readings that can wait until the end: nothing touches the qubit or the bit afterwards.
     // Noise goes on after a reading, even within its own column, so then none can wait
-    const waits = (m: Placed) => !noise
+    const needed = awaited(placed);
+    const waits = (m: Placed) => !noise && !needed(m)
         && !placed.some((o) => o.col > m.col && o.wires.includes(m.wires[0]) && o.gate !== "BARRIER" && o.gate !== "DISC")
         && !readings.slice(readings.indexOf(m) + 1).some((o) => o.bit === m.bit);
 
-    let branches = new Map<number, Vec>([[0, make(4 ** n)]]);
+    let branches: Branches = new Map([[0, make(4 ** n)]]);
     const lastly = lastGate(placed);
-    for (const [col, ops] of byColumn(placed).entries()) {
-        for (const m of ops.filter((o) => o.gate === "M" && !waits(o))) {
-            const low = 1 << m.wires[0];
-            const high = low << n;
-            const flag = 1 << m.bit!;
-            const split = new Map<number, Vec>();
-            for (const [written, rho] of branches) {
-                for (const value of [0, 1]) {
-                    const key = value ? written | flag : written & ~flag;
-                    const to = split.get(key) ?? { re: new Float64Array(rho.re.length), im: new Float64Array(rho.im.length) };
-                    for (let i = 0; i < rho.re.length; i++) {
-                        if (!!(i & low) === !!value && !!(i & high) === !!value) { to.re[i] += rho.re[i]; to.im[i] += rho.im[i]; }
-                    }
-                    split.set(key, to);
-                }
-            }
-            branches = split;
-        }
-        for (const rho of branches.values()) column(rho, ops, n, noise, col > lastly ? 0 : Infinity);
-    }
+    for (const [col, ops] of byColumn(placed).entries()) branches = onward(branches, ops, n, noise, col > lastly ? 0 : Infinity, (m) => !waits(m));
 
     const last = readings.filter(waits);
     const probs = Array<number>(2 ** (readings.length ? bits : n)).fill(0);
@@ -298,9 +330,11 @@ export function run(placed: Placed[], n: number, seed: number): { states: Vec[];
     const next = random(seed);
     const states = [make(2 ** n)];
     let chance = false;
+    let written = 0;
     for (const ops of byColumn(placed)) {
         const v = copy(states[states.length - 1]);
         for (const op of ops) {
+            if (!runs(op, written)) continue;
             if (op.gate !== "M" && op.gate !== "RESET") { applyTo(v, op, 0, false); continue; }
             const bit = 1 << op.wires[0];
             let one = 0;
@@ -308,6 +342,7 @@ export function run(placed: Placed[], n: number, seed: number): { states: Vec[];
             const draw = next();
             const got = one > 1 - 1e-9 || (one > 1e-9 && draw < one);
             chance ||= one > 1e-9 && one < 1 - 1e-9;
+            if (op.gate === "M") written = got ? written | (1 << op.bit!) : written & ~(1 << op.bit!);
             const scale = 1 / Math.sqrt(got ? one : 1 - one);
             for (let i = 0; i < v.re.length; i++) {
                 const k = !!(i & bit) === got ? scale : 0;

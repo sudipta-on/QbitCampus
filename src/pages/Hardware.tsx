@@ -10,10 +10,12 @@ import PartVisual from "../components/hardware/PartVisual";
 import ChipExplorer from "../components/hardware/ChipExplorer";
 import Approaches from "../components/hardware/Approaches";
 import TechArt from "../components/hardware/TechArt";
+import { LoadControls, LoadStory } from "../components/hardware/LoadPanel";
+import { Saddle, TrapControls, TrapStory } from "../components/hardware/TrapPanel";
 import type { BenchModel } from "../components/hardware/benchTools";
 import PieceArt from "../components/hardware/PieceArt";
 import { hasWebGL } from "../lib/webgl";
-import { pieces, systems, type HardwarePart } from "../content/hardware";
+import { LASERS, MORE_LASERS, pieces, systems, type HardwarePart } from "../content/hardware";
 
 const Cryostat = import.meta.env.SSR ? () => null : lazy(() => import("../components/hardware/IbmCryostat"));
 /** The other machines, by system id */
@@ -63,6 +65,11 @@ export default function Hardware() {
 
     const system = systems.find((s) => s.id === systemId)!;
     const cold = systemId === "superconducting";
+    const walls = cold || systemId === "ion"; // these stand inside cans that come off
+    // Two parts are there to be tried out: catching ions, and filling the grid with atoms
+    const lab = systemId === "ion" && selected === "ions";
+    const grid = systemId === "atom" && selected === "atoms";
+    const lasers = selected === "lasers" || selected === "rydberg" ? LASERS[systemId] : null;
     const Model = MODELS[systemId];
     const part = system.parts.find((p) => p.id === selected);
     const inside = pieces.filter((p) => p.part === selected);
@@ -81,6 +88,8 @@ export default function Hardware() {
     const go = (by: number) => show(system.parts[(at + by + system.parts.length) % system.parts.length].id);
     // Looking at anything inside takes the cans off; looking at the cans themselves keeps them on
     const shown: Cover = selected === "case" ? (cover === "open" ? "cut" : cover) : selected || spread ? "open" : cover;
+    // The ion trap can be seen well enough through the cutaway
+    const around: Cover = cover === "closed" && selected && selected !== "vacuum" ? "cut" : cover;
     const names = Object.fromEntries(system.parts.map((p) => [p.id, p.name]));
     const look = "btn btn-quiet !min-h-11 !px-4 text-base";
 
@@ -95,7 +104,7 @@ export default function Hardware() {
                 ))}
             </Slide>
 
-            <div className="mt-7 max-w-4xl">
+            <div className="mt-7">
                 <h2 className="text-2xl md:text-3xl">{system.approach}</h2>
                 <p className="mt-2 text-lg text-muted">{system.summary}</p>
             </div>
@@ -113,19 +122,23 @@ export default function Hardware() {
                                     </div>
                                 }
                             >
-{Model ? <Model key={systemId} selected={selected} onSelect={toggle} parts={system.parts} run={pulse} onStep={setStep} dark={theme === "dark"} reduced={reduced} />
+{Model ? <Model key={systemId} selected={selected} onSelect={toggle} parts={system.parts} run={pulse} onStep={setStep} dark={theme === "dark"} reduced={reduced} cover={around} piece={piece} onPiece={setPiece} />
                                     : <Cryostat selected={selected} piece={piece} onSelect={tap} names={names} spread={spread} cover={shown} pulse={pulse} onSignal={setSignal} qubit={qubit} dark={theme === "dark"} reduced={reduced} />}
                             </Suspense>
                         </ModelBoundary>
-                        {cold && <Slide current={shown} role="group" aria-label="Outer cans" pill={<span className="absolute inset-0 rounded-full bg-ink" />} className="!absolute left-3 top-3 flex rounded-full bg-surface p-1 shadow-sm">
+                        {walls && <Slide current={cold ? shown : around} role="group" aria-label={cold ? "Outer cans" : "Outer walls"} pill={<span className="absolute inset-0 rounded-full bg-ink" />} className="!absolute left-3 top-3 flex rounded-full bg-surface p-1 shadow-sm">
                             {([["closed", "Closed"], ["cut", "Cutaway"], ["open", "Open"]] as const).map(([id, name]) => {
-                                const on = shown === id;
-                                return <button key={id} aria-pressed={on} onClick={() => { setCover(id); if (id !== "open") setSpread(false); if (id === "open" ? selected === "case" : selected !== "case") show(null); }} className={`h-10 rounded-full px-4 text-base font-medium transition-colors ${on ? "text-bg" : "text-muted hover:text-ink"}`}>{name}</button>;
+                                const on = (cold ? shown : around) === id;
+                                return <button key={id} aria-pressed={on} onClick={() => { setCover(id); if (id !== "open") setSpread(false); if (cold ? (id === "open") === (selected === "case") : id === "closed" && selected !== "vacuum") show(null); }} className={`h-10 rounded-full px-4 text-base font-medium transition-colors ${on ? "text-bg" : "text-muted hover:text-ink"}`}>{name}</button>;
                             })}
                         </Slide>}
+                        {lab && <TrapStory />}
+                        {grid && <LoadStory />}
                         {step !== null && system.show && <p className="absolute inset-x-3 top-3 z-10 mx-auto w-fit max-w-md rounded-2xl bg-ink px-4 py-2.5 text-center text-base text-bg">{system.show.steps[step]}</p>}
                         <p role="status" className="sr-only">{step !== null && system.show?.steps[step]}</p>
                         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap gap-2 *:pointer-events-auto">
+                            {lab && <TrapControls />}
+                            {grid && <LoadControls />}
                             {cold ? (
                                 <>
                                     <button onClick={() => { show("lines"); setPulse((n) => n + 1); }} className={look}>
@@ -133,7 +146,7 @@ export default function Hardware() {
                                     </button>
                                     <button onClick={() => setSpread((x) => !x)} aria-pressed={spread} className={look}>{spread && <Check size={17} aria-hidden="true" />} Expand</button>
                                 </>
-                            ) : <button onClick={() => { show(null); setPulse((n) => n + 1); }} className={look}><Play size={17} aria-hidden="true" /> {system.show!.button}</button>}
+                            ) : !lab && !grid && <button onClick={() => { show(null); setPulse((n) => n + 1); }} className={look}><Play size={17} aria-hidden="true" /> {system.show!.button}</button>}
                             {selected && <button onClick={() => show(null)} className={look}>Whole machine</button>}
                         </div>
                     </div>
@@ -182,7 +195,17 @@ export default function Hardware() {
                                         </>
                                     ) : (
                                         <figure className="mt-4 rounded-xl bg-sunken p-4">
-                                            <TechArt key={part.id} id={part.id} still={reduced} />
+                                            {lasers ? (
+                                                <ul className="-m-2 space-y-1">
+                                                    {lasers.map((l) => (
+                                                        <li key={l.id}><button onClick={() => setPiece(piece === l.id ? null : l.id)} aria-pressed={piece === l.id} className={`block w-full rounded-lg px-3 py-2.5 text-left transition-colors ${piece === l.id ? "bg-tint" : "hover:bg-line"}`}>
+                                                            <span className="flex items-center gap-2.5 font-medium"><span aria-hidden="true" className="size-3 rounded-full" style={{ background: l.color }} />{l.name}</span>
+                                                            <span className="mt-0.5 block pl-5.5 text-base text-muted">{l.use}</span>
+                                                        </button></li>
+                                                    ))}
+                                                    <li className="px-3 pt-2 text-base text-muted">{MORE_LASERS[systemId]}</li>
+                                                </ul>
+                                            ) : lab ? <Saddle still={reduced} /> : <TechArt key={part.id} id={part.id} still={reduced} />}
                                             {part.fact && <figcaption className="mt-3 text-base"><b className="font-semibold">{part.fact[0]}</b> <span className="text-muted">{part.fact[1]}</span></figcaption>}
                                         </figure>
                                     )}
@@ -214,7 +237,7 @@ export default function Hardware() {
                     </div>
                 ))}
             </dl>
-            <p className="mt-8 max-w-4xl text-base text-muted">
+            <p className="mt-8 text-base text-muted">
                 The model is simplified and not to scale. {cold && <>Cooling and signal figures are typical ones from <a className="text-link" href="https://doi.org/10.1140/epjqt/s40507-019-0072-0" target="_blank" rel="noopener noreferrer">Krinner et al., 2019</a>, and the chip’s layers follow <a className="text-link" href="https://www.ibm.com/quantum/blog/eagle-quantum-processor-performance" target="_blank" rel="noopener noreferrer">IBM’s Eagle design</a>. </>}
                 Read more: {system.sources.map((x, i) => <span key={x.href}>{i > 0 && ", "}<a className="text-link" href={x.href} target="_blank" rel="noopener noreferrer">{x.label}</a></span>)}.
             </p>

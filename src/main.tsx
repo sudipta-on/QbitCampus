@@ -4,7 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "./components/common/ThemeProvider";
 
 import App from "./App";
-import { inApp, keepOffline } from "./lib/app";
+import { inApp, keepOffline, watchUpdates } from "./lib/app";
 import { endSplash } from "./lib/splash";
 import { loadNotebook } from "./lib/notebook";
 import { preloadScreen } from "./router/screens";
@@ -47,7 +47,7 @@ endSplash();
 
 // Keeps files in the browser, so the next visit opens faster. It waits until this one has loaded
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
-    const register = () => navigator.serviceWorker.register(`${base}sw.js`).then(keepOffline).catch(() => { /* blocked or private window */ });
+    const register = () => navigator.serviceWorker.register(`${base}sw.js`).then((r) => { keepOffline(r); watchUpdates(r); }).catch(() => { /* blocked or private window */ });
     if (document.readyState === "complete") register();
     else addEventListener("load", register, { once: true });
 }

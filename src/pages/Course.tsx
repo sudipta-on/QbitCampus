@@ -11,7 +11,7 @@ import Quiz from "../components/courses/Quiz";
 import { loadQuiz, type Quiz as Questions } from "../lib/quiz";
 import { allProgress, saveProgress } from "../lib/progress";
 import { loadNotebook, notebookOnHand, type NotebookCell } from "../lib/notebook";
-import tools from "../content/tools.json";
+import { CATALOGUE } from "../lib/catalogue";
 
 const SIDE = "qbitcampus-contents";
 const sideOpen = () => { try { return localStorage.getItem(SIDE) !== "closed"; } catch { return true; } };
@@ -192,7 +192,7 @@ export default function CoursePage() {
                         <div ref={list} className="min-h-0 overflow-y-auto overscroll-contain pr-1">
                             {contents()}
                             <h2 className="mb-1 mt-8 text-lg">Try it</h2>
-                            {tools.map((t) => (
+                            {CATALOGUE.map((t) => (
                                 <Link key={t.id} to={`/playground/${t.id}`} className="text-link flex min-h-10 w-fit items-center text-base">{t.name}</Link>
                             ))}
                         </div>

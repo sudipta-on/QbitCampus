@@ -30,7 +30,7 @@ export default function MainLayout() {
                 Skip to content
             </button>
             <Navbar />
-            <main id="main" tabIndex={-1} className="flex-1 overflow-x-clip pt-[var(--topbar)] outline-none">
+            <main id="main" tabIndex={-1} className={`flex-1 overflow-x-clip pt-[var(--topbar)] outline-none ${inApp ? "max-md:pb-[var(--tabbar)]" : ""}`}>
                 <Outlet />
             </main>
             <Footer />

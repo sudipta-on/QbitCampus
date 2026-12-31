@@ -22,5 +22,14 @@
     "icon": "AudioWaveform",
     "description": "Untwist a wave to find its rhythm.",
     "componentFile": "QftTool"
+  },
+  {
+    "id": "shor",
+    "name": "Break a key (Shor)",
+    "category": "Algorithms",
+    "icon": "LockOpen",
+    "description": "Split a number with a quantum computer, and open the lock.",
+    "componentFile": "ShorTool",
+    "hidden": true
   }
 ]

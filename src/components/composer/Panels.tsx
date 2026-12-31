@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import Ket from "../common/Ket";
 import { PhaseKey } from "./Plots";
-import { degreesOf as degrees, hue } from "../../lib/phase";
+import { angleText, degreesOf as degrees, hue } from "../../lib/phase";
 
 type Amp = [number, number];
 const bits = (i: number, n: number) => i.toString(2).padStart(n, "0");
@@ -51,52 +51,85 @@ export function Dials(props: StateProps) {
     );
 }
 
+const R = 118;
+type Spot = [x: number, y: number, z: number];
+const turns = Array.from({ length: 73 }, (_, k) => (k * Math.PI) / 36);
+/** What the points can be labelled with */
+export interface Labels { names: boolean; phases: boolean }
+
 /** Q-sphere: |00..0⟩ on top, |11..1⟩ at the bottom, each ring holding results with equally many 1s. */
-export function QSphere(props: StateProps) {
+export function QSphere({ labels, onLabels, ...props }: StateProps & { labels: Labels; onLabels: (l: Partial<Labels>) => void }) {
     const { n, state, hot, onHot } = props;
     const [view, setView] = useState({ az: 0.85, el: 0.32 });
     const from = useRef<{ x: number; y: number; az: number; el: number } | null>(null);
-    const R = 118;
+    const id = useId();
 
     const points = useMemo(() => {
         const rings = Array.from({ length: n + 1 }, (_, w) => state.map((_, i) => i).filter((i) => bits(i, n).split("1").length - 1 === w));
         return rings.flatMap((ring, w) => ring.map((i, k) => {
             const lat = (w / n) * Math.PI;
             const lon = (k / ring.length) * 2 * Math.PI;
-            return { i, x: Math.sin(lat) * Math.cos(lon), y: Math.sin(lat) * Math.sin(lon), z: Math.cos(lat) };
+            return { i, at: [Math.sin(lat) * Math.cos(lon), Math.sin(lat) * Math.sin(lon), Math.cos(lat)] as Spot };
         }));
     }, [n, state]);
 
-    const project = (p: { x: number; y: number; z: number }) => {
-        const x = p.x * Math.cos(view.az) - p.y * Math.sin(view.az);
-        const y = p.x * Math.sin(view.az) + p.y * Math.cos(view.az);
-        return { sx: R * x, sy: -R * (p.z * Math.cos(view.el) - y * Math.sin(view.el)), depth: y * Math.cos(view.el) + p.z * Math.sin(view.el) };
+    const project = ([px, py, pz]: Spot) => {
+        const x = px * Math.cos(view.az) - py * Math.sin(view.az);
+        const y = px * Math.sin(view.az) + py * Math.cos(view.az);
+        return { sx: R * x, sy: -R * (pz * Math.cos(view.el) - y * Math.sin(view.el)), depth: y * Math.cos(view.el) + pz * Math.sin(view.el) };
     };
-    const drawn = points.map((p) => ({ ...p, ...project(p), r: size(state[p.i]) })).sort((a, b) => a.depth - b.depth);
+    const drawn = points.map((p) => ({ i: p.i, ...project(p.at), r: size(state[p.i]) })).sort((a, b) => a.depth - b.depth);
+    /** A circle on the sphere, as the part facing us and the part behind */
+    const circle = (at: (a: number) => Spot) => {
+        const line = turns.map((a) => project(at(a)));
+        const half = (front: boolean) => line.slice(1).map((b, k) => (line[k].depth + b.depth > 0 === front ? `M${line[k].sx.toFixed(1)} ${line[k].sy.toFixed(1)}L${b.sx.toFixed(1)} ${b.sy.toFixed(1)}` : "")).join("");
+        return { near: half(true), far: half(false) };
+    };
+    const rings = Array.from({ length: Math.max(1, n - 1) }, (_, k) => { const lat = (n < 2 ? 0.5 : (k + 1) / n) * Math.PI; return circle((a) => [Math.sin(lat) * Math.cos(a), Math.sin(lat) * Math.sin(a), Math.cos(lat)]); });
+    const meridians = [0, 1, 2, 3].map((k) => circle((a) => [Math.sin(a) * Math.cos((k * Math.PI) / 4), Math.sin(a) * Math.sin((k * Math.PI) / 4), Math.cos(a)]));
+    const path = (from: { near: string; far: string }[], side: "near" | "far") => from.map((c) => c[side]).join("");
 
     return (
         <>
-            <div className="flex flex-col items-center gap-4 @md:flex-row @md:justify-center @xl:gap-8 @md:min-h-full">
+            <div className="flex flex-col items-center gap-4 @md:flex-row @md:justify-center @xl:gap-8">
                 <svg
-                    viewBox="-160 -150 320 300" className="w-full max-w-sm min-w-0 shrink-0 @md:shrink cursor-grab touch-pan-y select-none active:cursor-grabbing lg:max-h-[max(10rem,calc(var(--results)-5rem-var(--note,0px)))]" role="img" aria-label="Q-sphere. Drag sideways to turn it."
+                    viewBox="-152 -152 304 304" className="w-full max-w-md min-w-0 shrink-0 @md:shrink cursor-grab touch-pan-y select-none active:cursor-grabbing lg:max-h-[max(10rem,calc(var(--results)-4.5rem-var(--note,0px)))]" role="img" aria-label="Q-sphere. Drag sideways to turn it."
                     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY, ...view }; }}
                     onPointerMove={(e) => { const f = from.current; if (f) setView({ az: f.az + (e.clientX - f.x) / 130, el: Math.max(-0.4, Math.min(1.2, f.el + (e.clientY - f.y) / 180)) }); }}
                     onPointerUp={() => { from.current = null; }} onPointerCancel={() => { from.current = null; }}
                 >
-                    <circle r={R} fill="var(--sunken)" stroke="var(--line)" strokeWidth="1.5" />
-                    {Array.from({ length: n - 1 }, (_, k) => {
-                        const lat = ((k + 1) / n) * Math.PI;
-                        return <ellipse key={k} cy={-R * Math.cos(lat) * Math.cos(view.el)} rx={R * Math.sin(lat)} ry={R * Math.sin(lat) * Math.abs(Math.sin(view.el))} fill="none" stroke="var(--wire)" strokeWidth="1" strokeOpacity="0.7" />;
-                    })}
+                    <defs>
+                        <radialGradient id={`${id}ball`} cx="0.36" cy="0.28" r="0.8"><stop stopColor="var(--ball-lit)" /><stop offset="0.65" stopColor="var(--ball)" /><stop offset="1" stopColor="var(--ball-edge)" /></radialGradient>
+                    </defs>
+                    <circle r={R} fill={`url(#${id}ball)`} />
+                    <g fill="none" stroke="var(--wire)" strokeLinecap="round">
+                        <path d={path(meridians, "far")} strokeWidth="0.8" strokeOpacity="0.16" />
+                        <path d={path(meridians, "near")} strokeWidth="0.8" strokeOpacity="0.38" />
+                        <path d={path(rings, "far")} strokeWidth="1" strokeOpacity="0.4" />
+                        <path d={path(rings, "near")} strokeWidth="1.3" strokeOpacity="0.95" />
+                        <circle r={R} strokeWidth="1.3" />
+                    </g>
                     {drawn.map(({ i, sx, sy, depth, r }) => {
                         const there = r > 1e-4;
-                        const color = there ? hue(degrees(state[i])) : "var(--wire)";
-                        const named = there ? n < 5 || r > 0.3 || hot === i : n < 4 || hot === i;
+                        const color = there ? hue(degrees(state[i])) : "var(--surface)";
+                        const own = hot === i;
+                        const seen = there ? n < 5 || r > 0.3 || own : n < 4 || own;
+                        const parts = [labels.names || own ? `|${bits(i, n)}⟩` : "", there && (labels.phases || own) ? angleText(degrees(state[i])) : ""].filter(Boolean);
+                        // One line at the poles, where there is no room for two
+                        const text = i === 0 || i === state.length - 1 ? [parts.join("  ")].filter(Boolean) : parts;
+                        const dot = there ? 4 + 12 * r : 3;
+                        // Outwards from the middle, so that a label stays off its own line
+                        const down = sy > 24 ? 1 : -1;
                         return (
-                            <g key={i} opacity={depth < -0.1 ? 0.55 : 1} onPointerEnter={() => onHot(i)} onPointerLeave={() => onHot(null)}>
-                                {there && <line x2={sx} y2={sy} stroke={color} strokeWidth="2.4" />}
-                                <circle cx={sx} cy={sy} r={there ? 4 + 13 * r : 2.6} fill={color} stroke={hot === i ? "var(--ink)" : "none"} strokeWidth="2.5" />
-                                {named && <text x={sx} y={sy - (there ? 9 + 13 * r : 8)} textAnchor="middle" fontSize="13" className="ket" fill={there ? "var(--ink)" : "var(--muted)"}>|{bits(i, n)}⟩</text>}
+                            <g key={i} opacity={depth < -0.1 ? 0.6 : 1} onPointerEnter={() => onHot(i)} onPointerLeave={() => onHot(null)}>
+                                {there && <line x2={sx} y2={sy} stroke={color} strokeWidth={own ? 3.6 : 2.6} strokeLinecap="round" />}
+                                <circle cx={sx} cy={sy} r={dot + 6} fill="transparent" />
+                                <circle cx={sx} cy={sy} r={dot} fill={color} stroke={own ? "var(--ink)" : there ? "var(--surface)" : "var(--wire)"} strokeWidth={own ? 2.5 : 1.6} />
+                                {seen && text.length > 0 && (
+                                    <text textAnchor="middle" fontSize="13.5" className="ket" fill={there ? "var(--ink)" : "var(--muted)"} stroke="var(--ball)" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
+                                        {text.map((t, k) => <tspan key={k} x={sx} y={sy + (down > 0 ? dot + 14 + k * 15 : -dot - 6 - (text.length - 1 - k) * 15)}>{t}</tspan>)}
+                                    </text>
+                                )}
                             </g>
                         );
                     })}
@@ -104,9 +137,14 @@ export function QSphere(props: StateProps) {
                 </svg>
                 <div className="@md:w-40 @md:shrink-0 @xl:w-56">
                     <Line {...props} />
-                    <div className="mt-2 flex items-center gap-4 @md:block">
-                        <PhaseKey className="w-24 shrink-0 max-sm:w-20" />
-                        <p className="text-base text-muted @md:mt-3 lg:text-sm">Bigger points are likelier and colour shows the phase. Each ring down has one more 1. Drag to turn it.</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 @md:flex-col @md:items-start">
+                        <PhaseKey className="w-24 shrink-0 max-sm:w-20" at={state.flatMap((a, i) => (size(a) > 1e-4 && (hot === null || hot === i) ? [degrees(a)] : []))} />
+                        <p className="min-w-0 flex-1 text-base text-muted @md:order-3 @md:mt-2 lg:text-sm">Bigger points are likelier. Each ring down has one more 1.</p>
+                        <div role="group" aria-label="Labels on the sphere" className="flex flex-wrap gap-x-5 max-lg:w-full @md:order-2 @md:mt-1.5">
+                            {([["names", "State"], ["phases", "Phase angle"]] as const).map(([key, name]) => (
+                                <label key={key} className="inline-flex min-h-7 cursor-pointer items-center gap-2 text-base max-lg:min-h-11"><input type="checkbox" checked={labels[key]} onChange={(e) => onLabels({ [key]: e.target.checked })} className="size-4.5 accent-[var(--action)]" /> {name}</label>
+                            ))}
+                        </div>
                     </div>
                 </div>
             </div>

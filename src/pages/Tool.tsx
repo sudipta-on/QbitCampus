@@ -1,10 +1,10 @@
 import { Suspense, lazy, useEffect, type ComponentType } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ToolSkeleton } from "../components/common/Skeleton";
-import tools from "../content/tools.json";
+import { CATALOGUE } from "../lib/catalogue";
 
 const components: Record<string, ComponentType> = Object.fromEntries(
-    tools.map((t) => [t.id, lazy(() => import(`../content/tools/${t.componentFile}.tsx`))])
+    CATALOGUE.map((t) => [t.id, lazy(() => import(`../content/tools/${t.componentFile}.tsx`))])
 );
 
 export default function Tool() {

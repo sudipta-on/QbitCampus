@@ -18,6 +18,28 @@ export interface HardwarePart {
 /** Something smaller inside a part. Its picture is in components/hardware/PieceArt. */
 export interface Piece { id: string; part: string; name: string; body: string; fact: [value: string, says: string] }
 
+export interface Laser { id: string; name: string; /** Its beam in the model. The real light is often invisible */ color: string; use: string }
+/** What each laser is for, by system */
+export const LASERS: Record<string, Laser[]> = {
+    ion: [
+        { id: "ionise", name: "Ionising laser", color: "#9a6cf0", use: "Knocks an electron off atoms from the oven, so the field can hold them." },
+        { id: "cool", name: "Cooling laser", color: "#5b8cff", use: "Slows the ions until they settle in a row." },
+        { id: "gate", name: "Gate laser", color: "#d8433b", use: "Runs the program. One beam turns a single qubit, two at once link a pair." },
+        { id: "read", name: "Readout laser", color: "#e0a030", use: "Resets every qubit to 0 at the start. At the end it makes the 1s glow and leaves the 0s dark." },
+    ],
+    atom: [
+        { id: "cool", name: "Cooling laser", color: "#5b8cff", use: "Slows atoms into a cloud. Later it makes them glow, so a camera can see which spots are filled." },
+        { id: "tweezer", name: "Tweezer laser", color: "#d8433b", use: "Bounces off the light shaper, which splits it into one bright point for each atom." },
+        { id: "qubit", name: "Qubit laser", color: "#e0a030", use: "Turns single qubits. Some machines use microwaves for this instead." },
+        { id: "gate", name: "Gate lasers", color: "#9a6cf0", use: "Two colours from opposite sides. Together they swell an atom, which links it to its neighbour." },
+    ],
+};
+/** Real machines have more than the model */
+export const MORE_LASERS: Record<string, string> = {
+    ion: "A real machine has more. Ionising takes two colours, helper beams bring back ions that drop into the wrong level, and trapping two kinds of ion doubles the set.",
+    atom: "A real machine has more. Helper beams bring back atoms that drop into the wrong level, and a second set of tweezers does the moving.",
+};
+
 export const pieces: Piece[] = [
     { id: "vessel", part: "case", name: "Vacuum vessel", body: "The outer can. Pumping the air out leaves nothing to carry heat across the gap, just as in a vacuum flask.", fact: ["Vacuum", "between the room and the cold"] },
     { id: "can50", part: "case", name: "50 K shield", body: "Hangs from the first cooled plate. It soaks up the warmth glowing from the outer can before it gets further in.", fact: ["1,300 times", "less glow than a room-temperature wall"] },
@@ -91,14 +113,15 @@ export const systems: HardwareSystem[] = [
             { label: "Who builds it", value: "Quantinuum, IonQ and AQT. Quantinuum’s Helios has 98 qubits, each a single barium ion." },
         ],
         parts: [
-            { id: "ions", name: "Ions", body: "A row of charged atoms, often barium or ytterbium. They push each other apart, so nudging one moves them all.", fact: ["Identical", "every ion of one kind is the same, with no factory differences"] },
-            { id: "trap", name: "Trap chip", body: "Gold electrodes whose voltages flip millions of times a second. The ions are held in the middle, touching nothing. Changing the voltages moves them along.", fact: ["1,228", "electrodes on Quantinuum’s Helios"] },
-            { id: "lasers", name: "Gate lasers", body: "Light on one ion turns its state. Light on two pushes them through the motion they share, which links them.", fact: ["99.92%", "of two-qubit gates go right on Helios"] },
-            { id: "camera", name: "Readout", body: "A laser makes an ion glow if it is a 1 and leaves it dark if it is a 0. A lens gathers the light.", fact: ["99.95%", "prepared and read correctly on Helios"] },
-            { id: "vacuum", name: "Vacuum chamber", body: "Almost every bit of air is pumped out, because one stray molecule can knock an ion away. The windows let the lasers in.", fact: ["Trillionths", "of normal air pressure, or less"] },
+            { id: "ions", name: "Ions", body: "A row of charged atoms, often barium or ytterbium. No steady field can hold a charge still, so this one keeps flipping: each time an ion starts to roll off, the slope turns and brings it back. Use the switches to catch your own.", fact: ["42 million", "flips a second in Quantinuum’s H2. Here it is slowed about ten million times."] },
+            { id: "trap", name: "Trap chip", body: "The two long copper rails carry the flipping voltage that holds the ions above the chip, touching nothing. The gold pads beside them set where along the row each ion sits, and move it. Atoms come up through the slot in the middle.", fact: ["1,228", "electrodes on Quantinuum’s Helios"] },
+            { id: "lasers", name: "Lasers", body: "Each has its own job and its own window. Point at one to light its beam.", fact: ["99.92%", "of two-qubit gates go right on Helios"] },
+            { id: "camera", name: "Readout", body: "A laser makes an ion glow if it is a 1 and leaves it dark if it is a 0. A lens above the top window gathers the light.", fact: ["99.95%", "prepared and read correctly on Helios"] },
+            { id: "cooling", name: "Cooling", body: "Squeezed helium pulls heat out in two stages. Each stage holds a metal can around the trap, so the room’s warmth never reaches it. The cold walls also freeze stray gas out of the vacuum, and a rubber joint keeps the cooler’s shaking away. Some machines skip all this and run at room temperature.", fact: ["4.7 K", "at the trap in one research machine, which held rows of over 100 ions for hours"] },
+            { id: "vacuum", name: "Vacuum chamber", body: "Almost every bit of air is pumped out, because one stray molecule can knock an ion away. The windows let the lasers in and the ions’ light out.", fact: ["Trillionths", "of normal air pressure, or less"] },
         ],
         show: { button: "Link two ions", steps: ["Two laser beams pick out a pair.", "The whole row swings together. That shared motion carries the link.", "The beams go off. The pair is now entangled.", "Readout light: both glow or both stay dark. They always match, and which one you get is chance."] },
-        sources: [{ label: "Helios: a 98-qubit trapped-ion quantum computer", href: "https://arxiv.org/abs/2511.05465" }],
+        sources: [{ label: "Helios: a 98-qubit trapped-ion quantum computer", href: "https://arxiv.org/abs/2511.05465" }, { label: "Quantinuum’s H2 trap", href: "https://arxiv.org/abs/2305.03828" }, { label: "a cryogenic ion trap, Pagano et al., 2018", href: "https://arxiv.org/abs/1802.03118" }],
     },
     {
         id: "atom",
@@ -111,14 +134,14 @@ export const systems: HardwareSystem[] = [
             { label: "Who builds it", value: "QuEra, Pasqal, Atom Computing and Infleqtion, along with groups at Harvard and Caltech." },
         ],
         parts: [
-            { id: "atoms", name: "Atoms", body: "Rubidium or caesium, one per point of light. Two levels deep inside each atom serve as 0 and 1, well hidden from the outside.", fact: ["12.6 s", "holding a superposition, in Caltech’s array"] },
+            { id: "atoms", name: "Atoms", body: "Rubidium or caesium, one to each point of light. Two levels deep inside each atom serve as 0 and 1. Filling the grid takes a trick, because atoms land in it at random. Try it yourself.", fact: ["51%", "of nearly 12,000 spots filled on the first try at Caltech, before any sorting"] },
             { id: "tweezers", name: "Light tweezers", body: "An atom is drawn to where a beam is brightest and stays there. Slide the beam and the atom comes along.", fact: ["6,100", "atoms held at once at Caltech in 2025"] },
-            { id: "rydberg", name: "Gate lasers", body: "A short flash swells an atom to about a thousand times its size. A neighbour close by can’t swell too, and that is what makes a gate.", fact: ["99.5%", "of two-atom gates went right at Harvard in 2023"] },
+            { id: "rydberg", name: "Lasers", body: "Light does everything here: it gathers the atoms, holds them, runs the gates and reads the answer. Point at a laser to light its beam.", fact: ["99.5%", "of two-atom gates went right at Harvard in 2023"] },
             { id: "optics", name: "Lens and light shaper", body: "A screen of tiny pixels bends one laser into the whole grid, and the lens focuses it. The same lens can photograph the atoms.", fact: ["0.007 mm", "between neighbours, about a tenth of a hair’s width"] },
-            { id: "cell", name: "Glass cell", body: "A small vacuum chamber with clear walls, so light can reach the atoms from every side. The glass stays at room temperature; only the atoms are cold.", fact: ["23 minutes", "how long an atom typically stays put at Caltech"] },
+            { id: "cell", name: "Glass cell and vacuum", body: "Clear walls let light reach the atoms from every side. Pumps on the steel chamber behind keep the air out, and the copper coils make the magnetic field that gathers the cloud. Nothing here is refrigerated; only the atoms are cold.", fact: ["23 minutes", "how long an atom typically stays put at Caltech"] },
         ],
         show: { button: "Link two atoms", steps: ["A beam carries one atom across to another.", "A flash swells them. Only one can swell at a time, and that links the two.", "The atom is carried home, still linked.", "Any pair can meet like this, however far apart they start."] },
-        sources: [{ label: "Harvard’s two-atom gates", href: "https://arxiv.org/abs/2304.05420" }, { label: "Caltech’s 6,100 atoms", href: "https://arxiv.org/abs/2403.12021" }],
+        sources: [{ label: "Harvard’s two-atom gates", href: "https://arxiv.org/abs/2304.05420" }, { label: "Caltech’s 6,100 atoms", href: "https://arxiv.org/abs/2403.12021" }, { label: "sorting 256 atoms", href: "https://arxiv.org/abs/2012.12281" }],
     },
     {
         id: "photon",

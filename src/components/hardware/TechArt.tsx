@@ -5,11 +5,6 @@ const Move = ({ by, dur, on }: { by: string; dur: number; on: boolean }) => (on 
 const Fade = ({ values, dur, on, attr = "opacity" }: { values: string; dur: number; on: boolean; attr?: string }) => (on ? <animate attributeName={attr} values={values} dur={`${dur}s`} repeatCount="indefinite" /> : null);
 
 const ART: Record<string, (go: boolean) => React.ReactNode> = {
-    ions: (go) => <>
-        <path d="M30 100Q180 30 330 100" stroke={W} strokeWidth="2" strokeDasharray="5 5" />
-        <g><Move on={go} by="-8 0;8 0;-8 0" dur={1.6} />{[-2, -1, 0, 1, 2].map((i) => <g key={i}><circle cx={180 + i * 48} cy="62" r="15" fill={A} /><path d={`M${174 + i * 48} 62h12m-6-6v12`} stroke={S} strokeWidth="2.5" /></g>)}</g>
-        {text(180, 120, "Push one and they all swing")}
-    </>,
     trap: (go) => <>
         {[0, 1, 2, 3, 4, 5, 6].map((i) => <rect key={i} x={40 + i * 41} y="78" width="34" height="16" rx="2" fill={E} />)}
         <g><Move on={go} by="-82 0;82 0;-82 0" dur={5} /><path d="M140 26Q180 78 220 26" stroke={P} strokeWidth="2.5" /><circle cx="180" cy="42" r="8" fill={A} /></g>
@@ -29,6 +24,12 @@ const ART: Record<string, (go: boolean) => React.ReactNode> = {
         <circle cx="180" cy="54" r="46" stroke={W} strokeWidth="5" /><circle cx="180" cy="54" r="8" fill={A} />
         {[[60, 30], [90, 74], [38, 66], [300, 28], [276, 72], [326, 60]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="5" fill={M}><Move on={go} by={`0 0;${i < 3 ? 14 : -14} ${i % 2 ? -8 : 8};0 0`} dur={1.4 + i * 0.2} /></circle>)}
         {text(180, 120, "Air outside, almost nothing within")}
+    </>,
+    cooling: (go) => <>
+        {[[44, W], [31, P], [18, A]].map(([r, c]) => <path key={r} d={`M${180 - Number(r) * 2.2} 78V${54 - Number(r)}H${180 + Number(r) * 2.2}V78`} stroke={c as string} strokeWidth="4" strokeLinejoin="round" />)}
+        <rect x="164" y="52" width="32" height="8" rx="2" fill={E} /><path d="M180 60V96" stroke={P} strokeWidth="8" />
+        <path d="M180 66V92" stroke={S} strokeWidth="2.5" strokeDasharray="4 6">{go && <animate attributeName="stroke-dashoffset" values="10;0" dur=".9s" repeatCount="indefinite" />}</path>
+        {text(290, 16, "Room", "start")}{text(262, 42, "40 K", "start")}{text(226, 66, "4 K", "start")}{text(180, 120, "Heat runs down and out")}
     </>,
     atoms: (go) => <>
         {Array.from({ length: 27 }, (_, i) => <circle key={i} cx={52 + (i % 9) * 32} cy={18 + Math.floor(i / 9) * 32} r="6" fill={i === 12 ? E : A} />)}

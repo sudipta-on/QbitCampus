@@ -30,6 +30,7 @@ There is nothing to install and no account to create. It is made for students of
 
 Drag gates onto as many as six qubits and see the result at once.
 
+- Drop controls on any gate, or an `if` that makes it wait for a measured bit or register.
 - Step through a circuit, or place a phase disc to see the state at any point in it.
 - View probabilities, counts, the statevector, the Q-sphere and expectation values.
 - Edit the circuit as Qiskit code, and export Qiskit, OpenQASM 3, PNG, SVG or CSV.
@@ -44,7 +45,7 @@ Drag gates onto as many as six qubits and see the result at once.
 | ![Bloch sphere tool](docs/images/bloch-sphere.jpg) | ![BB84 tool](docs/images/bb84.jpg) |
 | **Bloch sphere.** Apply gates, rotate about any axis and measure in X, Y or Z. | **BB84 key exchange.** Share a key photon by photon, and catch Eve listening in. |
 | ![Fourier transform tool](docs/images/fourier-transform.jpg) | ![Hardware page](docs/images/hardware.jpg) |
-| **Fourier transform.** Untwist a wave to find its hidden rhythm. | **Quantum hardware.** Explore superconducting, trapped-ion, neutral-atom and photonic machines in 3D. |
+| **Fourier transform.** Untwist a wave to find its hidden rhythm. | **Quantum hardware.** Explore superconducting, trapped-ion, neutral-atom and photonic machines in 3D, and see how ions and atoms are caught. |
 
 The hardware page also has maps of IBM's processor families, from Falcon to Nighthawk, with published error rates and coherence times where they are available.
 

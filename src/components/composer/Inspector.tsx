@@ -9,7 +9,7 @@ import PhaseDisk, { type Probe } from "./PhaseDisk";
 import { matrix, part, type Readout } from "../../lib/engine";
 import { powerAt } from "../../lib/power";
 import { turnOf } from "../../lib/phase";
-import { canControl, canPower, CONTROL, CONTROL_DOES, doesOf, GATES, isTimed, nameOf, spans, TIMED, type Op, type Placed } from "../../lib/composer";
+import { canControl, canPower, canWhen, CONTROL, CONTROL_DOES, doesOf, GATES, IF, IF_DOES, isTimed, nameOf, pieceOf, spans, TIMED, whenText, type Op, type Placed, type Reg, type When } from "../../lib/composer";
 
 const WAITS = [1, 5, 20, 50, 100, 200];
 
@@ -34,6 +34,42 @@ function Matrix({ op, t }: { op: Op; t: number }) {
     );
 }
 
+/** When the gate runs: always, or only if a classical bit or register was read as something */
+function Waits({ op, bits, regs, read, onWhen }: { op: Placed; bits: string[]; regs: Reg[]; read: boolean; onWhen: (when: When | undefined) => void }) {
+    const { when } = op;
+    const size = when?.on === "reg" ? regs[when.at].size : 1;
+    const wide = regs.map((r, at) => ({ ...r, at })).filter((r) => r.size > 1);
+    const what = when ? (when.on === "bit" ? bits[when.at] : regs[when.at].name) : "Always";
+    return (
+        <div className="mt-3">
+            <h3 className="mb-1 font-sans text-sm font-normal tracking-normal text-muted">{when ? "Runs only if" : "Runs"}</h3>
+            <div className="flex items-center gap-2">
+                <Menu
+                    name={`Runs: ${when ? `if ${whenText(when, regs)}` : "always"}`} className={picker} label={<span className="truncate font-semibold">{what}</span>}
+                    items={[
+                        { label: "Always", selected: !when, onSelect: () => onWhen(undefined) },
+                        ...bits.map((b, at) => ({ label: `If ${b}`, note: at ? undefined : "One classical bit", divider: !at, selected: when?.on === "bit" && when.at === at, onSelect: () => onWhen({ on: "bit", at, value: when?.on === "bit" ? when.value : 1 }) })),
+                        ...wide.map((r, i) => ({ label: `If ${r.name}`, note: `All ${r.size} bits, as a number`, divider: !i, selected: when?.on === "reg" && when.at === r.at, onSelect: () => onWhen({ on: "reg", at: r.at, value: when?.on === "reg" ? when.value & (2 ** r.size - 1) : 1 }) })),
+                    ]}
+                />
+                {when && <span className="text-base text-muted">is</span>}
+                {when?.on === "bit" && (
+                    <div role="group" aria-label="Value of the bit" className="flex shrink-0 gap-1">
+                        {[0, 1].map((v) => <button key={v} aria-pressed={when.value === v} onClick={() => onWhen({ ...when, value: v })} className={`size-10 rounded-md text-base tabular-nums ${when.value === v ? "bg-ink font-semibold text-bg" : "bg-sunken hover:bg-line"}`}>{v}</button>)}
+                    </div>
+                )}
+                {when?.on === "reg" && (
+                    <Menu
+                        name={`Value of the register: ${when.value}`} className={`${picker} max-w-24 tabular-nums`} label={<span className="font-semibold">{when.value}</span>}
+                        items={Array.from({ length: 2 ** size }, (_, v) => ({ label: String(v), hint: v.toString(2).padStart(size, "0"), selected: v === when.value, onSelect: () => onWhen({ ...when, value: v }) }))}
+                    />
+                )}
+            </div>
+            {when && !read && <p className="mt-2 text-sm text-muted">Nothing is measured into {when.on === "bit" ? "this bit" : "this register"} before the gate, so it still holds 0.</p>}
+        </div>
+    );
+}
+
 interface Props {
     op: Placed | null;
     /** What it sees on each qubit, if it is a phase disc */
@@ -51,10 +87,14 @@ interface Props {
     note: string;
     names: string[];
     bits: string[];
+    regs: Reg[];
+    /** Whether a measurement before it writes to a bit it waits for */
+    read: boolean;
     box: { id: number; label: string } | null;
     onWires: (wires: number[]) => void;
     onBit: (bit: number) => void;
     onParams: (params: number[]) => void;
+    onWhen: (when: When | undefined) => void;
     onPower: (power: string | undefined) => void;
     onControl: (on: boolean, wire: number) => void;
     onRemove: () => void;
@@ -69,7 +109,7 @@ const icon = "flex size-10 items-center justify-center rounded-md transition-col
 const picker = "flex h-10 w-full items-center gap-2 rounded-md border bg-surface px-3 text-base text-ink transition-colors hover:border-action [&>svg]:ml-auto";
 
 /** The gate editor, docked under the gates: what the chosen gate does, with every setting it has. */
-export default function Inspector({ op, probes, study, now, clock, chance, lit = "", chosen, armed, note, names, bits, box, onWires, onBit, onParams, onPower, onControl, onRemove, onDuplicate, onGroup, onUngroup, onRename, onClose }: Props) {
+export default function Inspector({ op, probes, study, now, clock, chance, lit = "", chosen, armed, note, names, bits, regs, read, box, onWires, onBit, onWhen, onParams, onPower, onControl, onRemove, onDuplicate, onGroup, onUngroup, onRename, onClose }: Props) {
     const dock = `shrink-0 border-t p-4 max-lg:order-3 lg:max-h-[62%] lg:overflow-y-auto lg:px-3 lg:py-2.5 ${lit}`;
     if (armed === "BOX" || chosen > 1) {
         return (
@@ -90,8 +130,9 @@ export default function Inspector({ op, probes, study, now, clock, chance, lit =
             <section aria-label="Gate settings" className={dock}>
                 <p aria-live="polite" className="text-base text-muted">
                     {armed === CONTROL ? <><b className="font-semibold text-ink">Control.</b> {CONTROL_DOES} Drop it on a gate, or on another qubit in the gate’s column.</>
-                        : armed && isTimed(armed) ? <><b className="font-semibold text-ink">{armed}.</b> {GATES[TIMED[armed]].name} that keeps turning as time runs. Tap a wire to place it, then choose it to study it.</>
-                            : armed ? <><b className="font-semibold text-ink">{GATES[armed].name}.</b> {GATES[armed].does} {armed === "DISC" ? "Drag it along the circuit to read any spot. Tap a wire to leave it there, or a gate to see every qubit just before it." : "Tap a wire to place it."}</> : note}
+                        : armed === IF ? <><b className="font-semibold text-ink">If.</b> {IF_DOES} Drop it on a gate, or on an empty spot for a NOT that waits.</>
+                        : armed && isTimed(armed) ? <><b className="font-semibold text-ink">{armed}.</b> {`${TIMED[armed]} gate`} that keeps turning as time runs. Tap a wire to place it, then choose it to study it.</>
+                            : armed ? <><b className="font-semibold text-ink">{nameOf(pieceOf(armed))}.</b> {doesOf(pieceOf(armed))} {armed === "DISC" ? "Drag it along the circuit to read any spot. Tap a wire to leave it there, or a gate to see every qubit just before it." : "Tap a wire to place it."}</> : note}
                 </p>
             </section>
         );
@@ -168,6 +209,8 @@ export default function Inspector({ op, probes, study, now, clock, chance, lit =
                 <button onClick={() => onControl(true, op.wires[op.wires.length - 1])} className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-dashed border-wire text-base font-medium transition-colors hover:border-action hover:text-action"><Plus size={17} aria-hidden="true" /> Add a control</button>
             )}
 
+            {canWhen(op.gate) && <Waits op={op} bits={bits} regs={regs} read={read} onWhen={onWhen} />}
+
             {probes && (
                 <>
                     <table className="mt-3 w-full text-base tabular-nums">
@@ -198,7 +241,7 @@ export default function Inspector({ op, probes, study, now, clock, chance, lit =
                     ))}
                 </div>
             )}
-            {gate.family !== "tool" && !["RXX", "RZZ", "SWAP"].includes(op.gate) && <div className="mt-4"><Matrix op={op} t={clock.t} /></div>}
+            {gate.family !== "tool" && gate.wires < 2 && <div className="mt-4"><Matrix op={op} t={clock.t} /></div>}
             {!op.power && over}
 
             {box && (

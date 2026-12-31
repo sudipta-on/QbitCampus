@@ -15,6 +15,9 @@ export interface View {
     inspect: boolean;
     /** Gates as named rows instead of a grid */
     list: boolean;
+    /** What the points of the Q-sphere are labelled with */
+    sphereNames: boolean;
+    spherePhases: boolean;
     /** What the circuit is called, also used for the files it is saved to */
     name: string;
     zoom: number;
@@ -35,7 +38,7 @@ export const clampHeight = (px: number) => Math.round(Math.max(190, Math.min(inn
 export const [GATES_W, CODE_W] = [304, 360];
 
 function start(): View {
-    const usual: View = { gates: true, code: innerWidth >= 1280, results: true, state: true, disks: true, bits: true, eachBit: false, inspect: false, list: false, name: UNTITLED, zoom: 1, height: clampHeight(innerHeight * 0.4), gatesWidth: GATES_W, codeWidth: CODE_W };
+    const usual: View = { gates: true, code: innerWidth >= 1280, results: true, state: true, disks: true, bits: true, eachBit: false, inspect: false, list: false, sphereNames: true, spherePhases: false, name: UNTITLED, zoom: 1, height: clampHeight(innerHeight * 0.4), gatesWidth: GATES_W, codeWidth: CODE_W };
     try {
         const saved = JSON.parse(localStorage.getItem(SAVED) ?? "{}") as Partial<View>;
         for (const key of Object.keys(usual) as (keyof View)[]) if (typeof saved[key] === typeof usual[key]) Object.assign(usual, { [key]: saved[key] });
