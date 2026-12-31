@@ -10,10 +10,10 @@ const THEMES = [["light", "Light theme", Sun], ["system", "Theme of this device"
 export default function ToolFooter() {
     const { choice, setChoice } = useTheme();
     return (
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 border-t bg-bg px-4 max-lg:py-2 lg:h-10">
-            <div className="flex flex-wrap items-center gap-x-6">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t bg-bg px-4 max-lg:pt-1.5 lg:h-10">
+            <div className="flex items-center gap-x-6 max-lg:contents">
                 <p className="text-sm text-muted">© {new Date().getFullYear()} <span className="font-medium text-ink">QbitCampus</span></p>
-                <nav aria-label="Policies" className="flex flex-wrap gap-x-5">
+                <nav aria-label="Policies" className="flex flex-wrap gap-x-5 max-lg:order-1 max-lg:w-full">
                     {LEGAL.map((p) => <Link key={p.path} to={p.path} className="flex items-center text-sm text-muted transition-colors hover:text-ink hover:underline max-lg:min-h-11">{p.name}</Link>)}
                 </nav>
             </div>

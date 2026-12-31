@@ -1,7 +1,7 @@
 {
   "id": "QbitCampus/",
-  "name": "QbitCampus",
-  "short_name": "QbitCampus",
+  "name": "Qbit Campus",
+  "short_name": "Qbit Campus",
   "description": "Learn quantum computing with interactive simulators and Qiskit notebooks.",
   "lang": "en",
   "start_url": "./courses/",
